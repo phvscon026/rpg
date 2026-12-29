@@ -1,0 +1,120 @@
+@import "tailwindcss";
+
+@theme {
+  /* Superfícies sólidas — Grimório Tático */
+  --color-canvas: #11100E;
+  --color-surface: #1A1815;
+  --color-elevated: #23201C;
+  --color-inset: #141210;
+
+  /* Bordas táteis */
+  --color-subtle: #2D2924;
+  --color-strong: #423C34;
+
+  /* Tipografia (marfim e pergaminho seco) */
+  --color-ink: #F1ECE1;
+  --color-ink-secondary: #A69D8F;
+  --color-ink-muted: #70685D;
+
+  /* Acentos sólidos semânticos */
+  --color-brass: #C99A3E;
+  --color-brass-hover: #DBA94A;
+  --color-brass-soft: #2A2316;
+
+  --color-crimson: #B83E3A;
+  --color-crimson-hover: #CC4B47;
+  --color-crimson-soft: #2B1716;
+
+  --color-verdigris: #4B8A65;
+  --color-verdigris-hover: #589E75;
+  --color-verdigris-soft: #16251D;
+
+  --color-mineral: #4C738F;
+  --color-mineral-hover: #5C87A6;
+  --color-mineral-soft: #16212A;
+
+  --color-copper: #BD6D38;
+  --color-copper-hover: #CF7B44;
+  --color-copper-soft: #291C14;
+
+  /* Tipografia 100% offline */
+  --font-display: "Fraunces", Georgia, Cambria, serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  :root {
+    --bg-canvas: #11100E;
+    --bg-surface: #1A1815;
+    --bg-elevated: #23201C;
+    --bg-inset: #141210;
+    --border-subtle: #2D2924;
+    --border-strong: #423C34;
+    --text-primary: #F1ECE1;
+    --text-secondary: #A69D8F;
+    --text-muted: #70685D;
+    --accent-brass: #C99A3E;
+    --accent-crimson: #B83E3A;
+    --accent-verdigris: #4B8A65;
+    --accent-mineral: #4C738F;
+    --accent-copper: #BD6D38;
+  }
+
+  * {
+    border-color: var(--border-subtle);
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-editorial {
+    font-family: var(--font-display);
+    letter-spacing: -0.015em;
+  }
+
+  /* Scrollbar sólida discreta */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #141210;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #353029;
+    border-radius: 4px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #4A433A;
+  }
+}
+
+.surface-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.surface-elevated {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+}
+
+.surface-inset {
+  background-color: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+}
+
+.tabular-stat {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
