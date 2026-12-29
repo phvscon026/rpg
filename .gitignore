@@ -2,5 +2,8 @@ node_modules
 dist
 dist-ssr
 data
+.vercel
+.env
+.env.*
 *.local
 .DS_Store
