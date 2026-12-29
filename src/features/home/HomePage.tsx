@@ -17,6 +17,8 @@ import {
   CheckCircle2,
   AlertTriangle,
   FolderPlus,
+  UserMinus,
+  X,
 } from 'lucide-react';
 import { db } from '../../db/database';
 import { deleteCampaignComplete, syncCampaignToServer } from '../../db/campaigns';
@@ -34,6 +36,8 @@ export function HomePage() {
     setActiveCharacterId,
     setRole,
     setRoom,
+    kickedNotice,
+    setKickedNotice,
   } = useSessionStore();
 
   const campaigns = useLiveQuery(() => db.campaigns.orderBy('updatedAt').reverse().toArray(), []);
@@ -189,6 +193,38 @@ export function HomePage() {
 
       {/* Main Content */}
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-8">
+        {/* Aviso quando removido da campanha pelo Mestre */}
+        <AnimatePresence>
+          {kickedNotice && (
+            <motion.div
+              key="kicked-notice"
+              variants={MODAL_PANEL_VARIANTS}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              className="p-4 rounded-lg bg-crimson-soft border border-crimson flex items-start justify-between gap-3"
+            >
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-md bg-surface border border-crimson text-[#E88A87] flex items-center justify-center shrink-0">
+                  <UserMinus className="w-4 h-4" />
+                </div>
+                <div className="space-y-0.5">
+                  <h3 className="text-sm font-bold text-ink">Removido da Campanha</h3>
+                  <p className="text-xs text-[#E88A87] leading-relaxed">{kickedNotice}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setKickedNotice(null)}
+                aria-label="Fechar aviso"
+                className="p-1.5 rounded-md text-[#E88A87] hover:bg-surface/60 cursor-pointer transition-colors shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {/* Hero */}
         <section className="text-center max-w-2xl mx-auto space-y-3">
           <Badge variant="gold">Dados físicos na mesa • Zero papéis espalhados</Badge>
@@ -339,12 +375,11 @@ export function HomePage() {
                   </div>
                   <p className="text-sm text-ink-secondary leading-relaxed">
                     Abra o Escudo do Mestre Digital com biblioteca de PDFs em abas, bestiário
-                    simultâneo com IA local, rastreador de iniciativa, mapa tático e projeção para
-                    TV.
+                    simultâneo, rastreador de iniciativa, mapa tático e projeção para TV.
                   </p>
                 </div>
                 <ul className="text-xs text-ink-secondary space-y-1.5 pt-2 border-t border-subtle">
-                  <li>• Leitor de PDF offline com marcadores e resumo por IA</li>
+                  <li>• Leitor de PDF offline com marcadores rápidos</li>
                   <li>• Bestiário + iniciativa com instâncias automáticas</li>
                   <li>• Mapa tático compartilhável em tela cheia (/mesa)</li>
                 </ul>

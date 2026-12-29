@@ -13,6 +13,7 @@ interface CombatStoreState {
   applyHpDelta: (id: string, delta: number) => Promise<void>;
   toggleCondition: (id: string, cond: ConditionName) => Promise<void>;
   removeCombatant: (id: string) => Promise<void>;
+  removeCombatantsBySourceId: (sourceId: string) => Promise<void>;
   sortByInitiative: () => Promise<void>;
   nextTurn: () => Promise<void>;
   prevTurn: () => Promise<void>;
@@ -188,6 +189,20 @@ export const useCombatStore = create<CombatStoreState>((set, get) => ({
     const { session } = get();
     if (!session) return;
     const next = session.combatants.filter((c) => c.id !== id);
+    const nextIndex = next.length === 0 ? 0 : Math.min(session.turnIndex, next.length - 1);
+    const updated = await persistSession({
+      ...session,
+      combatants: next,
+      turnIndex: nextIndex,
+    });
+    set({ session: updated });
+  },
+
+  removeCombatantsBySourceId: async (sourceId) => {
+    const { session } = get();
+    if (!session) return;
+    const next = session.combatants.filter((c) => c.sourceId !== sourceId);
+    if (next.length === session.combatants.length) return;
     const nextIndex = next.length === 0 ? 0 : Math.min(session.turnIndex, next.length - 1);
     const updated = await persistSession({
       ...session,

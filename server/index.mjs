@@ -5,23 +5,78 @@ import express from 'express';
 import { Server } from 'socket.io';
 import { RoomManager } from './roomManager.mjs';
 import { createCampaignRouter } from './src/campaigns/campaignRoutes.ts';
+import { createCharacterRouter } from './src/characters/characterRoutes.ts';
 
 const PORT = Number(process.env.MESAVIVA_PORT || 3001);
+const DISCONNECT_GRACE_MS = 5000;
+
 const app = express();
 app.use(express.json({ limit: '5mb' }));
+app.use(express.text({ type: 'text/plain', limit: '64kb' }));
+
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: {
     origin: '*',
-    methods: ['GET', 'POST'],
+    methods: ['GET', 'POST', 'PUT', 'DELETE'],
   },
-  maxHttpBufferSize: 5 * 1024 * 1024, // 5MB para avatares em base64
+  maxHttpBufferSize: 5 * 1024 * 1024, // 5MB para avatares sincronizados
 });
 
-app.use('/uploads', express.static(path.resolve(process.cwd(), 'data', 'uploads')));
-app.use('/api/campaigns', createCampaignRouter(io));
-
 const rooms = new RoomManager();
+
+function emitRoomPlayers(room) {
+  const players = rooms.listPlayers(room);
+  const payload = {
+    roomCode: room.code,
+    campaignId: room.campaignId,
+    players,
+  };
+  io.to(room.code).emit('session:players-updated', payload);
+  io.to(room.code).emit('dm:room-players', payload);
+}
+
+function emitPlayerLeft(room, removedPlayer) {
+  const payload = {
+    roomCode: room.code,
+    campaignId: room.campaignId,
+    characterId: removedPlayer.characterId,
+    characterName: removedPlayer.character?.name || 'Jogador',
+  };
+  io.to(room.code).emit('session:player-left', payload);
+  emitRoomPlayers(room);
+}
+
+app.use('/uploads', express.static(path.resolve(process.cwd(), 'data', 'uploads')));
+app.use('/api/campaigns', createCampaignRouter(io, rooms));
+app.use('/api/characters', createCharacterRouter(io, rooms));
+
+// Endpoint para saída limpa via navigator.sendBeacon (fechamento de aba/navegador)
+app.post('/api/sessions/leave', (req, res) => {
+  let body = req.body;
+  if (typeof body === 'string') {
+    try {
+      body = JSON.parse(body);
+    } catch {
+      body = {};
+    }
+  }
+  const { roomCode, campaignId, characterId, socketId } = body ?? {};
+  const results = rooms.leavePlayerImmediate({ roomCode, campaignId, characterId, socketId });
+
+  for (const { room, removedPlayer } of results) {
+    if (socketId) {
+      io.sockets.sockets.get(socketId)?.leave(room.code);
+    }
+    if (removedPlayer) {
+      emitPlayerLeft(room, removedPlayer);
+    } else {
+      emitRoomPlayers(room);
+    }
+  }
+
+  res.json({ ok: true });
+});
 
 function getLocalIpv4Addresses() {
   const nets = os.networkInterfaces();
@@ -61,58 +116,84 @@ app.get('/api/network-info', (_req, res) => {
 });
 
 io.on('connection', (socket) => {
-  socket.on('dm:create-room', ({ roomCode } = {}, ack) => {
-    const room = rooms.createOrAttachDm(roomCode, socket.id);
+  socket.on('dm:create-room', ({ roomCode, campaignId } = {}, ack) => {
+    const room = rooms.createOrAttachDm(roomCode, socket.id, campaignId || null);
     socket.join(room.code);
+    if (room.campaignId) {
+      socket.join(`campaign:${room.campaignId}`);
+    }
     const players = rooms.listPlayers(room);
-    ack?.({ ok: true, roomCode: room.code, players });
+    ack?.({ ok: true, roomCode: room.code, campaignId: room.campaignId, players });
   });
 
-  socket.on('player:join-room', ({ roomCode, character } = {}, ack) => {
+  function handlePlayerJoin({ roomCode, campaignId, character } = {}, ack) {
     if (!roomCode) {
       ack?.({ ok: false, error: 'Código da sala obrigatório.' });
       return;
     }
     const normalized = roomCode.trim().toUpperCase();
-    const room = rooms.upsertPlayer(normalized, socket.id, character);
+    const { room } = rooms.upsertPlayer(normalized, socket.id, character, campaignId || null);
     socket.join(room.code);
+    if (room.campaignId) {
+      socket.join(`campaign:${room.campaignId}`);
+    }
 
-    const players = rooms.listPlayers(room);
-    io.to(room.code).emit('dm:room-players', { roomCode: room.code, players });
+    emitRoomPlayers(room);
     if (character) {
       io.to(room.code).emit('dm:player-updated', {
         roomCode: room.code,
+        campaignId: room.campaignId,
         socketId: socket.id,
         character,
       });
     }
 
-    ack?.({ ok: true, roomCode: room.code });
-  });
+    ack?.({ ok: true, roomCode: room.code, campaignId: room.campaignId });
+  }
 
-  socket.on('player:sync-character', ({ roomCode, character } = {}) => {
+  socket.on('session:join', handlePlayerJoin);
+  socket.on('player:join-room', handlePlayerJoin);
+
+  socket.on('player:sync-character', ({ roomCode, campaignId, character } = {}) => {
     if (!roomCode || !character) return;
     const normalized = roomCode.trim().toUpperCase();
-    const room = rooms.upsertPlayer(normalized, socket.id, character);
+    const { room } = rooms.upsertPlayer(normalized, socket.id, character, campaignId || null);
     io.to(room.code).emit('dm:player-updated', {
       roomCode: room.code,
+      campaignId: room.campaignId,
       socketId: socket.id,
       character,
     });
-    io.to(room.code).emit('dm:room-players', {
-      roomCode: room.code,
-      players: rooms.listPlayers(room),
+    emitRoomPlayers(room);
+  });
+
+  socket.on('session:leave', ({ roomCode, campaignId, characterId } = {}, ack) => {
+    const results = rooms.leavePlayerImmediate({
+      roomCode,
+      campaignId,
+      characterId,
+      socketId: socket.id,
     });
+
+    for (const { room, removedPlayer } of results) {
+      socket.leave(room.code);
+      if (room.campaignId) {
+        socket.leave(`campaign:${room.campaignId}`);
+      }
+      if (removedPlayer) {
+        emitPlayerLeft(room, removedPlayer);
+      } else {
+        emitRoomPlayers(room);
+      }
+    }
+
+    ack?.({ ok: true });
   });
 
   socket.on('disconnect', () => {
-    const affected = rooms.removeSocket(socket.id);
-    for (const room of affected) {
-      io.to(room.code).emit('dm:room-players', {
-        roomCode: room.code,
-        players: rooms.listPlayers(room),
-      });
-    }
+    rooms.scheduleDisconnect(socket.id, DISCONNECT_GRACE_MS, (room, removedPlayer) => {
+      emitPlayerLeft(room, removedPlayer);
+    });
   });
 });
 

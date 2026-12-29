@@ -1,31 +1,46 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  AlertTriangle,
   ArrowLeft,
   BookOpen,
-  Cpu,
+  CheckCircle2,
+  Heart,
   Map as MapIcon,
   Monitor,
   QrCode,
   Shield,
+  Sparkles,
   Swords,
+  UserMinus,
+  Users,
+  Wifi,
+  WifiOff,
 } from 'lucide-react';
-import { Button, INDICATOR_SPRING, TAB_CONTENT_VARIANTS } from '../../components/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  INDICATOR_SPRING,
+  MODAL_PANEL_VARIANTS,
+  TAB_CONTENT_VARIANTS,
+} from '../../components/ui';
 import { db, saveBlob } from '../../db/database';
-import { fetchAiStatus, type AiStatusDto } from '../../lib/aiApi';
+import { purgeCharacterLocally, removePlayerFromCampaignComplete } from '../../db/characters';
 import { postTableMessage } from '../../lib/broadcast';
+import { normalizeInspiration } from '../../lib/dnd5e';
 import { getSocket, type RoomPlayerEntry, type SyncedCharacterPayload } from '../../lib/socket';
 import { useCombatStore } from '../../stores/useCombatStore';
 import { useSessionStore } from '../../stores/useSessionStore';
 import { createBlankCharacter } from '../player/useCharacterSync';
 import { RoomConnectModal } from '../sync/RoomConnectModal';
 import { TacticalMap } from '../vtt/TacticalMap';
-import { AiConfigModal } from './ai/AiConfigModal';
 import { BestiaryPanel } from './bestiary/BestiaryPanel';
 import { InitiativeTracker } from './combat/InitiativeTracker';
 import { PdfLibrary } from './pdf/PdfLibrary';
+import { RemovePlayerModal, type RemovePlayerTarget } from './RemovePlayerModal';
 
 type DmTab = 'combat' | 'books' | 'map';
 
@@ -46,24 +61,32 @@ export function DmLayout() {
 
   const [activeTab, setActiveTab] = useState<DmTab>('combat');
   const [roomModalOpen, setRoomModalOpen] = useState(false);
-  const [aiModalOpen, setAiModalOpen] = useState(false);
-  const [aiStatus, setAiStatus] = useState<AiStatusDto>({
-    online: false,
-    models: [],
-    provider: 'ollama',
-    baseUrl: 'http://127.0.0.1:11434',
-    model: 'qwen2.5:7b',
-    enabled: true,
-  });
   const [onlinePlayers, setOnlinePlayers] = useState<RoomPlayerEntry[]>([]);
-
-  useEffect(() => {
-    void fetchAiStatus().then(setAiStatus);
-  }, []);
+  const [removeTarget, setRemoveTarget] = useState<RemovePlayerTarget | null>(null);
+  const [toast, setToast] = useState<{ type: 'success' | 'info' | 'error'; message: string } | null>(
+    null,
+  );
 
   const campaigns = useLiveQuery(() => db.campaigns.toArray(), []);
   const campaign =
     campaigns?.find((c) => c.id === activeCampaignId) ?? campaigns?.[0] ?? null;
+
+  const campaignCharacters = useLiveQuery(
+    () => (campaign ? db.characters.where('campaignId').equals(campaign.id).toArray() : []),
+    [campaign?.id],
+  );
+
+  const onlineCharacterIds = useMemo(
+    () => new Set(onlinePlayers.map((p) => p.characterId || p.character?.id).filter(Boolean)),
+    [onlinePlayers],
+  );
+
+  function showToast(type: 'success' | 'info' | 'error', message: string) {
+    setToast({ type, message });
+    window.setTimeout(() => {
+      setToast((prev) => (prev?.message === message ? null : prev));
+    }, 3400);
+  }
 
   useEffect(() => {
     if (!campaign) return;
@@ -71,9 +94,10 @@ export function DmLayout() {
     const savedCode = localStorage.getItem('mesaviva:dmRoomCode') || undefined;
 
     function attachRoom() {
+      if (!campaign) return;
       socket.emit(
         'dm:create-room',
-        { roomCode: savedCode },
+        { roomCode: savedCode, campaignId: campaign.id },
         (res?: { ok: boolean; roomCode?: string; players?: RoomPlayerEntry[] }) => {
           if (res?.ok && res.roomCode) {
             localStorage.setItem('mesaviva:dmRoomCode', res.roomCode);
@@ -108,7 +132,21 @@ export function DmLayout() {
             hpMax: incoming.hpMax,
             hpTemp: incoming.hpTemp,
             armorClass: incoming.armorClass,
+            inspiration:
+              incoming.inspiration !== undefined
+                ? normalizeInspiration(incoming.inspiration)
+                : normalizeInspiration(existing.inspiration),
+            customProficiencyBonus:
+              incoming.customProficiencyBonus !== undefined
+                ? incoming.customProficiencyBonus
+                : existing.customProficiencyBonus,
+            savingThrowProficiencies:
+              incoming.savingThrowProficiencies ?? existing.savingThrowProficiencies,
+            savingThrowOverrides:
+              incoming.savingThrowOverrides ?? existing.savingThrowOverrides,
             conditions: incoming.conditions,
+            skills: incoming.skills ?? existing.skills,
+            skillOverrides: incoming.skillOverrides ?? existing.skillOverrides,
             avatarColor: incoming.avatarColor,
             avatarBlobId: avatarBlobId ?? existing.avatarBlobId,
             updatedAt: Date.now(),
@@ -123,7 +161,20 @@ export function DmLayout() {
             hpMax: incoming.hpMax,
             hpTemp: incoming.hpTemp,
             armorClass: incoming.armorClass,
+            inspiration: normalizeInspiration(incoming.inspiration),
+            customProficiencyBonus: incoming.customProficiencyBonus ?? null,
+            savingThrowProficiencies: incoming.savingThrowProficiencies ?? {
+              str: false,
+              dex: false,
+              con: false,
+              int: false,
+              wis: false,
+              cha: false,
+            },
+            savingThrowOverrides: incoming.savingThrowOverrides,
             conditions: incoming.conditions,
+            skills: incoming.skills ?? {},
+            skillOverrides: incoming.skillOverrides,
             avatarColor: incoming.avatarColor,
             avatarBlobId,
           };
@@ -152,8 +203,30 @@ export function DmLayout() {
       }
     }
 
-    function handleRoomPlayers(payload: { players?: RoomPlayerEntry[] }) {
+    async function handleCharacterRemoved(payload?: { characterId?: string; campaignId?: string }) {
+      const charId = payload?.characterId;
+      if (!charId || !campaign) return;
+      if (payload?.campaignId && payload.campaignId !== campaign.id) return;
+
+      await purgeCharacterLocally(campaign.id, charId);
+      setOnlinePlayers((prev) =>
+        prev.filter((p) => (p.characterId || p.character?.id) !== charId),
+      );
+    }
+
+    function handlePlayersUpdated(payload: { players?: RoomPlayerEntry[] }) {
       setOnlinePlayers(payload?.players ?? []);
+    }
+
+    function handlePlayerLeft(payload?: { characterId?: string; characterName?: string }) {
+      if (!payload) return;
+      if (payload.characterId) {
+        setOnlinePlayers((prev) =>
+          prev.filter((p) => (p.characterId || p.character?.id) !== payload.characterId),
+        );
+      }
+      const name = payload.characterName?.trim() || 'Jogador';
+      showToast('info', `${name} saiu da sessão.`);
     }
 
     function handleDisconnect() {
@@ -162,8 +235,10 @@ export function DmLayout() {
 
     socket.on('connect', attachRoom);
     socket.on('disconnect', handleDisconnect);
-    socket.on('dm:room-players', handleRoomPlayers);
+    socket.on('session:players-updated', handlePlayersUpdated);
+    socket.on('session:player-left', handlePlayerLeft);
     socket.on('dm:player-updated', handlePlayerUpdated);
+    socket.on('campaign:character-removed', handleCharacterRemoved);
 
     if (socket.connected) {
       attachRoom();
@@ -172,10 +247,21 @@ export function DmLayout() {
     return () => {
       socket.off('connect', attachRoom);
       socket.off('disconnect', handleDisconnect);
-      socket.off('dm:room-players', handleRoomPlayers);
+      socket.off('session:players-updated', handlePlayersUpdated);
+      socket.off('session:player-left', handlePlayerLeft);
       socket.off('dm:player-updated', handlePlayerUpdated);
+      socket.off('campaign:character-removed', handleCharacterRemoved);
     };
   }, [campaign?.id, setRoom, syncCharacterIntoCombat]);
+
+  async function handleConfirmRemovePlayer(target: RemovePlayerTarget) {
+    if (!campaign) return;
+    await removePlayerFromCampaignComplete(campaign.id, target.id);
+    setOnlinePlayers((prev) =>
+      prev.filter((p) => (p.characterId || p.character?.id) !== target.id),
+    );
+    showToast('success', `"${target.name}" foi removido da campanha.`);
+  }
 
   function openTableScreen() {
     window.open('/mesa', 'mesaviva-tela-da-mesa', 'noopener,noreferrer');
@@ -251,25 +337,6 @@ export function DmLayout() {
 
           {/* Ações Rápidas */}
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setAiModalOpen(true)}
-              title={
-                aiStatus.online
-                  ? `IA Local Online (${aiStatus.model})`
-                  : 'IA Local Offline — clique para configurar'
-              }
-              className="h-8 px-2.5 rounded-md bg-inset hover:bg-elevated border border-strong text-xs font-semibold text-ink inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <span
-                className={`w-2 h-2 rounded-full shrink-0 ${
-                  aiStatus.online && aiStatus.enabled ? 'bg-verdigris' : 'bg-ink-muted'
-                }`}
-              />
-              <Cpu className="w-3.5 h-3.5 text-brass" />
-              <span className="hidden lg:inline">IA Local</span>
-            </button>
-
             <Button
               variant="secondary"
               size="sm"
@@ -301,7 +368,7 @@ export function DmLayout() {
       </header>
 
       {/* Conteúdo */}
-      <main className="flex-1 max-w-[1600px] w-full mx-auto p-4">
+      <main className="flex-1 max-w-[1600px] w-full mx-auto p-4 space-y-4">
         {campaigns === undefined ? (
           <div className="text-center text-ink-secondary py-16">Carregando campanha...</div>
         ) : !campaign ? (
@@ -322,20 +389,136 @@ export function DmLayout() {
               initial="initial"
               animate="animate"
               exit="exit"
+              className="space-y-4"
             >
               {activeTab === 'combat' ? (
-                <div className="grid grid-cols-1 lg:grid-cols-[360px_1fr] gap-4 items-start">
-                  <InitiativeTracker campaignId={campaign.id} />
-                  <BestiaryPanel
-                    campaignId={campaign.id}
-                    aiOnline={aiStatus.online && aiStatus.enabled}
-                  />
-                </div>
+                <>
+                  {/* Painel compacto de Jogadores da Campanha e Presença em Tempo Real */}
+                  <Card className="p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-subtle">
+                      <div className="flex items-center gap-2">
+                        <Users className="w-4 h-4 text-brass" />
+                        <h3 className="text-xs font-bold uppercase tracking-widest text-ink-secondary">
+                          Jogadores da Campanha
+                        </h3>
+                        <Badge variant="neutral" className="tabular-stat">
+                          {campaignCharacters?.length ?? 0}
+                        </Badge>
+                        <Badge
+                          variant={onlinePlayers.length > 0 ? 'success' : 'neutral'}
+                          className="tabular-stat"
+                        >
+                          {onlinePlayers.length > 0 ? (
+                            <Wifi className="w-3 h-3" />
+                          ) : (
+                            <WifiOff className="w-3 h-3" />
+                          )}
+                          {onlinePlayers.length}{' '}
+                          {onlinePlayers.length === 1 ? 'na sessão' : 'na sessão'}
+                        </Badge>
+                      </div>
+
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        icon={<QrCode className="w-3.5 h-3.5 text-brass" />}
+                        onClick={() => setRoomModalOpen(true)}
+                      >
+                        Gerenciar Sessão
+                      </Button>
+                    </div>
+
+                    {(campaignCharacters?.length ?? 0) === 0 ? (
+                      <p className="text-xs text-ink-muted py-1">
+                        Nenhum personagem cadastrado nesta campanha. Conecte jogadores via QR Code
+                        para sincronizar suas fichas automaticamente.
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
+                        {(campaignCharacters ?? []).map((ch) => {
+                          const isOnline = onlineCharacterIds.has(ch.id);
+                          const inspCount = normalizeInspiration(ch.inspiration);
+                          return (
+                            <div
+                              key={ch.id}
+                              className={`p-2.5 rounded-md border flex items-center justify-between gap-2 transition-colors ${
+                                isOnline
+                                  ? 'bg-inset border-verdigris/60 border-l-[3px] border-l-verdigris'
+                                  : 'bg-inset border-subtle'
+                              }`}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className={`w-2 h-2 rounded-full shrink-0 ${
+                                      isOnline ? 'bg-verdigris' : 'bg-ink-muted'
+                                    }`}
+                                    title={isOnline ? 'Conectado na sessão' : 'Ausente da sessão'}
+                                  />
+                                  <span className="text-xs font-bold text-ink truncate">
+                                    {ch.name}
+                                  </span>
+                                  {inspCount > 0 && (
+                                    <span
+                                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-brass-soft border border-brass/70 text-[10px] font-bold text-brass tabular-stat shrink-0"
+                                      title={`Inspiração x${inspCount}`}
+                                    >
+                                      <Sparkles className="w-2.5 h-2.5" />
+                                      x{inspCount}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-2 text-[11px] text-ink-secondary tabular-stat mt-0.5">
+                                  <span className="truncate">
+                                    {ch.className} Nv.{ch.level}
+                                  </span>
+                                  <span className="inline-flex items-center gap-0.5 text-brass font-semibold shrink-0">
+                                    <Shield className="w-3 h-3" /> {ch.armorClass}
+                                  </span>
+                                  <span className="inline-flex items-center gap-0.5 text-[#E88A87] font-semibold shrink-0">
+                                    <Heart className="w-3 h-3" /> {ch.hpCurrent}/{ch.hpMax}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setRemoveTarget({
+                                    id: ch.id,
+                                    name: ch.name,
+                                    race: ch.race,
+                                    className: ch.className,
+                                    level: ch.level,
+                                    hasPdf: Boolean(ch.pdfSheetBlobId || ch.pdfSheetUrl),
+                                    hasAvatar: Boolean(ch.avatarBlobId),
+                                    isOnline,
+                                  })
+                                }
+                                title={`Remover ${ch.name} da campanha`}
+                                aria-label={`Remover ${ch.name} da campanha`}
+                                className="w-7 h-7 rounded-md border border-subtle bg-surface text-ink-muted hover:text-[#E88A87] hover:bg-crimson-soft hover:border-crimson flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                              >
+                                <UserMinus className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </Card>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-[360px_1fr] gap-4 items-start">
+                    <InitiativeTracker
+                      campaignId={campaign.id}
+                      onlineCharacterIds={onlineCharacterIds}
+                      sessionActive={Boolean(roomCode && connected)}
+                    />
+                    <BestiaryPanel campaignId={campaign.id} />
+                  </div>
+                </>
               ) : activeTab === 'books' ? (
-                <PdfLibrary
-                  campaignId={campaign.id}
-                  aiOnline={aiStatus.online && aiStatus.enabled}
-                />
+                <PdfLibrary campaignId={campaign.id} />
               ) : (
                 <TacticalMap campaignId={campaign.id} />
               )}
@@ -343,6 +526,35 @@ export function DmLayout() {
           </AnimatePresence>
         )}
       </main>
+
+      {/* Toast do Mestre */}
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            key="dm-toast"
+            variants={MODAL_PANEL_VARIANTS}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            className={`fixed bottom-5 right-5 z-50 flex items-center gap-2 px-4 py-2.5 rounded-lg border text-xs font-semibold ${
+              toast.type === 'success'
+                ? 'bg-verdigris-soft border-verdigris text-[#82C9A0]'
+                : toast.type === 'error'
+                  ? 'bg-crimson-soft border-crimson text-[#E88A87]'
+                  : 'bg-surface border-brass text-ink'
+            }`}
+          >
+            {toast.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            ) : toast.type === 'error' ? (
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+            ) : (
+              <WifiOff className="w-4 h-4 shrink-0 text-brass" />
+            )}
+            <span>{toast.message}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <RoomConnectModal
         open={roomModalOpen}
@@ -355,12 +567,17 @@ export function DmLayout() {
           setRoomModalOpen(false);
           setActiveTab('combat');
         }}
+        onRequestRemovePlayer={(target) => {
+          setRoomModalOpen(false);
+          setRemoveTarget(target);
+        }}
       />
 
-      <AiConfigModal
-        open={aiModalOpen}
-        onClose={() => setAiModalOpen(false)}
-        onStatusUpdated={setAiStatus}
+      <RemovePlayerModal
+        open={Boolean(removeTarget)}
+        onClose={() => setRemoveTarget(null)}
+        target={removeTarget}
+        onConfirmRemove={handleConfirmRemovePlayer}
       />
     </div>
   );

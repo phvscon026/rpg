@@ -4,7 +4,7 @@
 import { writeFileSync } from 'node:fs';
 
 const TARGET = process.argv[2] ?? '30D9B99D54E43721288391621EF40F77';
-const OUT = process.argv[3] ?? new URL('./apple-computed.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+const OUT = process.argv[3] ?? 'rea-evidence/apple-computed.json';
 const ws = new WebSocket(`ws://127.0.0.1:9222/devtools/page/${TARGET}`);
 
 let idc = 0;

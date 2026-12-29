@@ -8,6 +8,7 @@ import {
   Edit3,
   Footprints,
   Heart,
+  Minus,
   Moon,
   Plus,
   Shield,
@@ -33,7 +34,14 @@ import {
   TAP_FEEDBACK,
 } from '../../components/ui';
 import { saveBlob } from '../../db/database';
-import { ALL_CONDITIONS, formatModifier, getAbilityModifier } from '../../lib/dnd5e';
+import { uploadCharacterAvatarToServer } from '../../lib/bidirectionalSync';
+import { markCharacterPendingSync, updateCharacterSyncMeta } from '../../lib/characterSyncMeta';
+import {
+  ALL_CONDITIONS,
+  formatModifier,
+  getAbilityModifier,
+  normalizeInspiration,
+} from '../../lib/dnd5e';
 import { useBlobUrl } from '../../lib/useBlobUrl';
 import type { Character, ConditionName } from '../../types';
 import { AttributesPanel } from './AttributesPanel';
@@ -46,19 +54,43 @@ import { TraitsTab } from './TraitsTab';
 interface CharacterSheetProps {
   character: Character;
   onPatch: (patch: Partial<Character>) => void;
+  onQuickRoll?: (label: string, modifier: number) => void;
 }
 
 type SheetTab = 'skills' | 'actions' | 'spells' | 'inventory' | 'traits';
 
 const TOKEN_COLORS = ['#C99A3E', '#4C738F', '#4B8A65', '#B83E3A', '#BD6D38', '#8C6D8A', '#A69D8F'];
 
-export function CharacterSheet({ character, onPatch }: CharacterSheetProps) {
+export function CharacterSheet({ character, onPatch, onQuickRoll }: CharacterSheetProps) {
   const [activeTab, setActiveTab] = useState<SheetTab>('skills');
   const [hpAmount, setHpAmount] = useState('5');
   const [conditionsModalOpen, setConditionsModalOpen] = useState(false);
   const [editHeaderOpen, setEditHeaderOpen] = useState(false);
   const [shortRestOpen, setShortRestOpen] = useState(false);
   const [shortRestHeal, setShortRestHeal] = useState('8');
+
+  const inspirationCount = normalizeInspiration(character.inspiration);
+  const [inspirationDraft, setInspirationDraft] = useState<string | null>(null);
+  const inspirationInputRef = useRef<HTMLInputElement>(null);
+
+  function setInspirationValue(next: number) {
+    const clamped = Math.max(0, Math.min(99, Math.floor(next)));
+    if (clamped !== inspirationCount) {
+      onPatch({ inspiration: clamped });
+    }
+  }
+
+  function commitInspirationDraft() {
+    if (inspirationDraft === null) return;
+    const cleaned = inspirationDraft.trim();
+    setInspirationDraft(null);
+    if (cleaned === '') {
+      setInspirationValue(0);
+      return;
+    }
+    const parsed = parseInt(cleaned, 10);
+    setInspirationValue(Number.isFinite(parsed) ? parsed : 0);
+  }
 
   // Micro-interações do painel de PV
   const [hpFeedback, setHpFeedback] = useState<'idle' | 'damage' | 'heal'>('idle');
@@ -134,8 +166,20 @@ export function CharacterSheet({ character, onPatch }: CharacterSheetProps) {
   async function handleAvatarUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    const blobId = await saveBlob(file);
-    onPatch({ avatarBlobId: blobId });
+    const blobId = await saveBlob(file, character.avatarBlobId ?? `sync-avatar-${character.id}`);
+    let avatarUrl = character.avatarUrl;
+    try {
+      const uploaded = await uploadCharacterAvatarToServer(character, file);
+      if (uploaded) {
+        avatarUrl = uploaded;
+        updateCharacterSyncMeta(character.id, { pendingAvatarSync: false });
+      } else {
+        markCharacterPendingSync(character.id, { avatar: true });
+      }
+    } catch {
+      markCharacterPendingSync(character.id, { avatar: true });
+    }
+    onPatch({ avatarBlobId: blobId, avatarUrl });
     e.target.value = '';
   }
 
@@ -228,7 +272,7 @@ export function CharacterSheet({ character, onPatch }: CharacterSheetProps) {
     <div className="space-y-4">
       {/* Cabeçalho do Personagem */}
       <Card className="p-4">
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="flex items-center gap-3.5 min-w-0">
             <button
               type="button"
@@ -279,19 +323,103 @@ export function CharacterSheet({ character, onPatch }: CharacterSheetProps) {
             </div>
           </div>
 
-          <motion.button
-            type="button"
-            whileTap={TAP_FEEDBACK}
-            onClick={() => onPatch({ inspiration: !character.inspiration })}
-            className={`px-3 py-2 rounded-md border text-xs font-semibold flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer ${
-              character.inspiration
+          {/* Controle Numérico de Inspiração */}
+          <div
+            className={`self-start sm:self-center inline-flex items-center gap-2 px-2.5 py-1.5 rounded-md border shrink-0 transition-colors ${
+              inspirationCount > 0
                 ? 'bg-brass-soft border-brass text-brass'
-                : 'bg-inset border-subtle text-ink-secondary hover:text-ink'
+                : 'bg-inset border-subtle text-ink-secondary'
             }`}
           >
-            <Sparkles className="w-4 h-4" />
-            <span className="hidden sm:inline">Inspiração</span>
-          </motion.button>
+            <button
+              type="button"
+              onClick={() => inspirationInputRef.current?.focus()}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
+              title="Pontos de Inspiração"
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span>Inspiração</span>
+            </button>
+
+            <span
+              className={`h-4 w-px shrink-0 ${
+                inspirationCount > 0 ? 'bg-brass/40' : 'bg-subtle'
+              }`}
+              aria-hidden="true"
+            />
+
+            <div
+              className="inline-flex items-center gap-1"
+              onClick={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+            >
+              <motion.button
+                type="button"
+                whileTap={TAP_FEEDBACK}
+                disabled={inspirationCount <= 0}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setInspirationDraft(null);
+                  setInspirationValue(inspirationCount - 1);
+                }}
+                aria-label="Diminuir pontos de inspiração"
+                title="Remover 1 ponto de inspiração"
+                className="w-6 h-6 rounded bg-surface/80 hover:bg-elevated border border-strong/70 flex items-center justify-center text-ink disabled:opacity-35 disabled:pointer-events-none cursor-pointer transition-colors"
+              >
+                <Minus className="w-3 h-3" />
+              </motion.button>
+
+              <input
+                ref={inspirationInputRef}
+                type="text"
+                inputMode="numeric"
+                aria-label="Pontos de inspiração"
+                value={inspirationDraft ?? String(inspirationCount)}
+                onFocus={(e) => {
+                  setInspirationDraft(String(inspirationCount));
+                  e.currentTarget.select();
+                }}
+                onChange={(e) => {
+                  const digits = e.target.value.replace(/\D/g, '').slice(0, 2);
+                  setInspirationDraft(digits);
+                }}
+                onBlur={commitInspirationDraft}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    commitInspirationDraft();
+                    e.currentTarget.blur();
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setInspirationDraft(null);
+                    e.currentTarget.blur();
+                  }
+                }}
+                className={`w-9 h-6 rounded bg-surface border text-center text-xs font-bold tabular-stat focus:outline-none ${
+                  inspirationCount > 0
+                    ? 'border-brass/70 text-brass focus:border-brass'
+                    : 'border-strong text-ink focus:border-brass'
+                }`}
+              />
+
+              <motion.button
+                type="button"
+                whileTap={TAP_FEEDBACK}
+                disabled={inspirationCount >= 99}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setInspirationDraft(null);
+                  setInspirationValue(inspirationCount + 1);
+                }}
+                aria-label="Aumentar pontos de inspiração"
+                title="Adicionar 1 ponto de inspiração"
+                className="w-6 h-6 rounded bg-surface/80 hover:bg-elevated border border-strong/70 flex items-center justify-center text-ink disabled:opacity-35 disabled:pointer-events-none cursor-pointer transition-colors"
+              >
+                <Plus className="w-3 h-3" />
+              </motion.button>
+            </div>
+          </div>
         </div>
       </Card>
 
@@ -501,7 +629,7 @@ export function CharacterSheet({ character, onPatch }: CharacterSheetProps) {
       </motion.div>
 
       {/* Atributos e Testes de Resistência */}
-      <AttributesPanel character={character} onPatch={onPatch} />
+      <AttributesPanel character={character} onPatch={onPatch} onQuickRoll={onQuickRoll} />
 
       {/* Abas da Ficha com indicador deslizante layoutId */}
       <Card className="p-3 sm:p-4 space-y-4">
@@ -539,7 +667,9 @@ export function CharacterSheet({ character, onPatch }: CharacterSheetProps) {
             animate="animate"
             exit="exit"
           >
-            {activeTab === 'skills' && <SkillsTab character={character} onPatch={onPatch} />}
+            {activeTab === 'skills' && (
+              <SkillsTab character={character} onPatch={onPatch} onQuickRoll={onQuickRoll} />
+            )}
             {activeTab === 'actions' && <ActionsTab character={character} onPatch={onPatch} />}
             {activeTab === 'spells' && <SpellsTab character={character} onPatch={onPatch} />}
             {activeTab === 'inventory' && <InventoryTab character={character} onPatch={onPatch} />}

@@ -14,6 +14,7 @@ import {
   Swords,
   Trash2,
   Users,
+  WifiOff,
 } from 'lucide-react';
 import { Badge, Button, Card, FAST_TRANSITION } from '../../../components/ui';
 import { db } from '../../../db/database';
@@ -21,9 +22,15 @@ import { useCombatStore } from '../../../stores/useCombatStore';
 
 interface InitiativeTrackerProps {
   campaignId: string;
+  onlineCharacterIds?: Set<string>;
+  sessionActive?: boolean;
 }
 
-export function InitiativeTracker({ campaignId }: InitiativeTrackerProps) {
+export function InitiativeTracker({
+  campaignId,
+  onlineCharacterIds,
+  sessionActive = false,
+}: InitiativeTrackerProps) {
   const {
     session,
     loadCombat,
@@ -222,6 +229,23 @@ export function InitiativeTracker({ campaignId }: InitiativeTrackerProps) {
                             style={{ backgroundColor: c.color }}
                           />
                           <span className="text-sm font-bold text-ink truncate">{c.name}</span>
+                          {sessionActive &&
+                            c.kind === 'player' &&
+                            c.sourceId &&
+                            (onlineCharacterIds?.has(c.sourceId) ? (
+                              <span
+                                className="w-2 h-2 rounded-full bg-verdigris shrink-0"
+                                title="Conectado na sessão"
+                              />
+                            ) : (
+                              <span
+                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-surface border border-subtle text-[10px] font-semibold text-ink-muted shrink-0"
+                                title="Jogador ausente da sessão"
+                              >
+                                <WifiOff className="w-2.5 h-2.5" />
+                                Ausente
+                              </span>
+                            ))}
                         </div>
                         <div className="flex items-center gap-2.5 text-[11px] text-ink-secondary tabular-stat">
                           <span className="inline-flex items-center gap-0.5">

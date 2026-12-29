@@ -1,4 +1,5 @@
 import { db } from './database';
+import { normalizeInspiration } from '../lib/dnd5e';
 import type { CampaignBackupPayload } from '../types';
 
 export async function exportCampaignToJson(campaignId: string): Promise<string> {
@@ -67,7 +68,12 @@ export async function importCampaignFromJson(rawJson: string): Promise<CampaignB
     async () => {
       await db.campaigns.put(campaign);
       if (Array.isArray(data.characters) && data.characters.length > 0) {
-        await db.characters.bulkPut(data.characters);
+        await db.characters.bulkPut(
+          data.characters.map((c) => ({
+            ...c,
+            inspiration: normalizeInspiration(c.inspiration),
+          })),
+        );
       }
       if (Array.isArray(data.monsters) && data.monsters.length > 0) {
         await db.monsters.bulkPut(data.monsters);

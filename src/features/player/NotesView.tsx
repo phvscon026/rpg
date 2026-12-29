@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { BookText, Check, Plus, Search, Trash2 } from 'lucide-react';
 import { Badge, Button, Card } from '../../components/ui';
 import { db } from '../../db/database';
+import { markCharacterPendingSync } from '../../lib/characterSyncMeta';
 import type { Note, NoteCategory } from '../../types';
 
 interface NotesViewProps {
@@ -81,12 +82,15 @@ export function NotesView({ campaignId, characterId }: NotesViewProps) {
     }
 
     const timer = window.setTimeout(async () => {
+      const now = Date.now();
       await db.notes.update(activeNoteId, {
         title: draftTitle || 'Sem título',
         category: draftCategory,
         content: draftContent,
-        updatedAt: Date.now(),
+        updatedAt: now,
       });
+      await db.characters.update(characterId, { updatedAt: now }).catch(() => {});
+      markCharacterPendingSync(characterId);
       setSavedFlag(true);
       window.setTimeout(() => setSavedFlag(false), 1200);
     }, 350);
@@ -117,11 +121,15 @@ export function NotesView({ campaignId, characterId }: NotesViewProps) {
       updatedAt: now,
     };
     await db.notes.add(newNote);
+    await db.characters.update(characterId, { updatedAt: now }).catch(() => {});
+    markCharacterPendingSync(characterId);
     setSelectedId(newNote.id);
   }
 
   async function handleDeleteNote(id: string) {
     await db.notes.delete(id);
+    await db.characters.update(characterId, { updatedAt: Date.now() }).catch(() => {});
+    markCharacterPendingSync(characterId);
     if (selectedId === id) setSelectedId(null);
   }
 

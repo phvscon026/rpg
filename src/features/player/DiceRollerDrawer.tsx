@@ -4,20 +4,33 @@ import { Dices, Minus, Plus, RotateCcw } from 'lucide-react';
 import { Badge, Button, DieIcon, Modal, TAP_FEEDBACK } from '../../components/ui';
 import { rollDice, type DiceRollResult, type DieSides } from '../../lib/dice';
 
+export interface QuickRollRequest {
+  id: number;
+  label: string;
+  modifier: number;
+}
+
+interface RollHistoryEntry extends DiceRollResult {
+  label?: string;
+}
+
 interface DiceRollerDrawerProps {
   open: boolean;
   onClose: () => void;
+  quickRollRequest?: QuickRollRequest | null;
 }
 
 const DICE_OPTIONS: DieSides[] = [4, 6, 8, 10, 12, 20, 100];
 
-export function DiceRollerDrawer({ open, onClose }: DiceRollerDrawerProps) {
+export function DiceRollerDrawer({ open, onClose, quickRollRequest }: DiceRollerDrawerProps) {
   const [count, setCount] = useState(1);
   const [modifier, setModifier] = useState(0);
-  const [history, setHistory] = useState<DiceRollResult[]>([]);
+  const [history, setHistory] = useState<RollHistoryEntry[]>([]);
   const [rolling, setRolling] = useState(false);
+  const [rollingLabel, setRollingLabel] = useState<string | null>(null);
   const [scrambleDisplay, setScrambleDisplay] = useState<number | null>(null);
   const timerRef = useRef<number | null>(null);
+  const lastQuickRollIdRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
@@ -25,10 +38,14 @@ export function DiceRollerDrawer({ open, onClose }: DiceRollerDrawerProps) {
     };
   }, []);
 
-  function handleRoll(sides: DieSides) {
+  function runRoll(sides: DieSides, diceCount: number, mod: number, label?: string) {
     if (timerRef.current) window.clearInterval(timerRef.current);
-    const finalResult = rollDice(sides, count, modifier);
+    const finalResult: RollHistoryEntry = {
+      ...rollDice(sides, diceCount, mod),
+      label,
+    };
     setRolling(true);
+    setRollingLabel(label ?? null);
 
     const start = performance.now();
     timerRef.current = window.setInterval(() => {
@@ -37,13 +54,27 @@ export function DiceRollerDrawer({ open, onClose }: DiceRollerDrawerProps) {
         if (timerRef.current) window.clearInterval(timerRef.current);
         timerRef.current = null;
         setRolling(false);
+        setRollingLabel(null);
         setScrambleDisplay(null);
         setHistory((prev) => [finalResult, ...prev].slice(0, 15));
         return;
       }
-      const fake = Math.floor(Math.random() * sides * count) + 1 + modifier;
+      const fake = Math.floor(Math.random() * sides * diceCount) + 1 + mod;
       setScrambleDisplay(fake);
     }, 40);
+  }
+
+  useEffect(() => {
+    if (!open || !quickRollRequest) return;
+    if (lastQuickRollIdRef.current === quickRollRequest.id) return;
+    lastQuickRollIdRef.current = quickRollRequest.id;
+    setCount(1);
+    setModifier(quickRollRequest.modifier);
+    runRoll(20, 1, quickRollRequest.modifier, quickRollRequest.label);
+  }, [open, quickRollRequest]);
+
+  function handleRoll(sides: DieSides) {
+    runRoll(sides, count, modifier);
   }
 
   const latest = history[0];
@@ -76,6 +107,11 @@ export function DiceRollerDrawer({ open, onClose }: DiceRollerDrawerProps) {
                   : 'bg-inset border-strong'
             }`}
           >
+            {(rolling ? rollingLabel : latest?.label) && (
+              <div className="text-xs font-bold text-brass">
+                {rolling ? rollingLabel : latest?.label}
+              </div>
+            )}
             <div className="flex items-center justify-center gap-2 min-h-[20px]">
               <span className="text-xs font-mono text-ink-secondary">
                 {rolling ? 'Rolando...' : latest?.formula}
@@ -210,13 +246,14 @@ export function DiceRollerDrawer({ open, onClose }: DiceRollerDrawerProps) {
               {history.slice(1).map((item) => (
                 <div
                   key={item.id}
-                  className="flex items-center justify-between text-xs px-3 py-1.5 rounded-md bg-inset border border-subtle tabular-stat"
+                  className="flex items-center justify-between gap-2 text-xs px-3 py-1.5 rounded-md bg-inset border border-subtle tabular-stat"
                 >
-                  <span className="text-ink-secondary">
+                  <span className="text-ink-secondary truncate">
+                    {item.label ? <strong className="text-ink mr-1">{item.label}</strong> : null}
                     {item.formula}{' '}
                     <span className="text-ink-muted">[{item.rolls.join(', ')}]</span>
                   </span>
-                  <span className="font-bold text-ink">{item.total}</span>
+                  <span className="font-bold text-ink shrink-0">{item.total}</span>
                 </div>
               ))}
             </div>

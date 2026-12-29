@@ -81,12 +81,41 @@ export function TableScreenPage() {
       });
       setCombat((prev) => (prev && prev.campaignId === deletedId ? null : prev));
     }
+
+    function handleSocketCharacterRemoved(payload?: { characterId?: string; campaignId?: string }) {
+      const charId = payload?.characterId;
+      if (!charId) return;
+      setMap((prev) => {
+        if (!prev) return prev;
+        if (payload?.campaignId && prev.campaignId !== payload.campaignId) return prev;
+        if (!prev.tokens.some((t) => t.sourceId === charId)) return prev;
+        return {
+          ...prev,
+          tokens: prev.tokens.filter((t) => t.sourceId !== charId),
+        };
+      });
+      setCombat((prev) => {
+        if (!prev) return prev;
+        if (payload?.campaignId && prev.campaignId !== payload.campaignId) return prev;
+        const nextCombatants = prev.combatants.filter((c) => c.sourceId !== charId);
+        if (nextCombatants.length === prev.combatants.length) return prev;
+        return {
+          ...prev,
+          combatants: nextCombatants,
+          turnIndex:
+            nextCombatants.length === 0 ? 0 : Math.min(prev.turnIndex, nextCombatants.length - 1),
+        };
+      });
+    }
+
     socket.on('campaign:deleted', handleSocketCampaignDeleted);
+    socket.on('campaign:character-removed', handleSocketCharacterRemoved);
 
     return () => {
       mounted = false;
       ch?.close();
       socket.off('campaign:deleted', handleSocketCampaignDeleted);
+      socket.off('campaign:character-removed', handleSocketCharacterRemoved);
     };
   }, []);
 

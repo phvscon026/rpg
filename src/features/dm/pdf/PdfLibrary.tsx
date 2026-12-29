@@ -3,23 +3,20 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { BookOpen, FileUp, Plus, Trash2, X } from 'lucide-react';
 import { Button, Card } from '../../../components/ui';
 import { db, saveBlob } from '../../../db/database';
-import { deleteUploadedPdfOnServer } from '../../../lib/aiApi';
 import type { PdfBook } from '../../../types';
 import { PdfViewer } from './PdfViewer';
 import { BookmarkPanel } from './BookmarkPanel';
 
 interface PdfLibraryProps {
   campaignId: string;
-  aiOnline: boolean;
 }
 
 interface OpenPdfTab {
   bookId: string;
   page: number;
-  zoom: number;
 }
 
-export function PdfLibrary({ campaignId, aiOnline }: PdfLibraryProps) {
+export function PdfLibrary({ campaignId }: PdfLibraryProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [openTabs, setOpenTabs] = useState<OpenPdfTab[]>([]);
   const [activeBookId, setActiveBookId] = useState<string | null>(null);
@@ -63,7 +60,7 @@ export function PdfLibrary({ campaignId, aiOnline }: PdfLibraryProps) {
   function openBookInTab(book: PdfBook) {
     setOpenTabs((prev) => {
       if (prev.some((t) => t.bookId === book.id)) return prev;
-      return [...prev, { bookId: book.id, page: book.lastPage || 1, zoom: 1.15 }];
+      return [...prev, { bookId: book.id, page: book.lastPage || 1 }];
     });
     setActiveBookId(book.id);
   }
@@ -85,7 +82,6 @@ export function PdfLibrary({ campaignId, aiOnline }: PdfLibraryProps) {
       await db.pdfBookmarks.where('bookId').equals(book.id).delete();
       await db.blobs.delete(book.blobId);
     });
-    void deleteUploadedPdfOnServer(book.id);
   }
 
   function updateTab(bookId: string, patch: Partial<OpenPdfTab>) {
@@ -223,23 +219,19 @@ export function PdfLibrary({ campaignId, aiOnline }: PdfLibraryProps) {
         </div>
 
         {activeBook && activeTab ? (
-          <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
-            <div className="flex-1 min-w-0 min-h-0">
-              <PdfViewer
-                campaignId={campaignId}
-                book={activeBook}
-                page={activeTab.page}
-                zoom={activeTab.zoom}
-                aiOnline={aiOnline}
-                onPageChange={(page) => updateTab(activeBook.id, { page })}
-                onZoomChange={(zoom) => updateTab(activeBook.id, { zoom })}
-              />
-            </div>
-            <BookmarkPanel
-              campaignId={campaignId}
-              bookId={activeBook.id}
-              currentPage={activeTab.page}
-              onJumpToPage={(page) => updateTab(activeBook.id, { page })}
+          <div className="flex-1 min-h-0 overflow-hidden">
+            <PdfViewer
+              book={activeBook}
+              page={activeTab.page}
+              onPageChange={(page) => updateTab(activeBook.id, { page })}
+              rightSidebar={
+                <BookmarkPanel
+                  campaignId={campaignId}
+                  bookId={activeBook.id}
+                  currentPage={activeTab.page}
+                  onJumpToPage={(page) => updateTab(activeBook.id, { page })}
+                />
+              }
             />
           </div>
         ) : (

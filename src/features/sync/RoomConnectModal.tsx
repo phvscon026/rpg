@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { Check, Copy, Heart, Shield, Users, Wifi, WifiOff } from 'lucide-react';
+import { Check, Copy, Heart, Shield, UserMinus, Users, Wifi, WifiOff } from 'lucide-react';
 import { Badge, Button, Modal } from '../../components/ui';
 import type { RoomPlayerEntry } from '../../lib/socket';
+import type { RemovePlayerTarget } from '../dm/RemovePlayerModal';
 
 interface NetworkAddress {
   interfaceName: string;
@@ -17,6 +18,7 @@ interface RoomConnectModalProps {
   connected: boolean;
   players: RoomPlayerEntry[];
   onPullToCombat: () => void;
+  onRequestRemovePlayer?: (target: RemovePlayerTarget) => void;
 }
 
 export function RoomConnectModal({
@@ -26,6 +28,7 @@ export function RoomConnectModal({
   connected,
   players,
   onPullToCombat,
+  onRequestRemovePlayer,
 }: RoomConnectModalProps) {
   const [addresses, setAddresses] = useState<NetworkAddress[]>([]);
   const [selectedIp, setSelectedIp] = useState<string>(window.location.hostname);
@@ -185,13 +188,34 @@ export function RoomConnectModal({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2.5 text-xs shrink-0 tabular-stat">
+                    <div className="flex items-center gap-2 text-xs shrink-0 tabular-stat">
                       <span className="inline-flex items-center gap-1 text-brass font-bold">
                         <Shield className="w-3.5 h-3.5" /> {ch.armorClass}
                       </span>
                       <span className="inline-flex items-center gap-1 text-[#E88A87] font-bold">
                         <Heart className="w-3.5 h-3.5" /> {ch.hpCurrent}/{ch.hpMax}
                       </span>
+                      {onRequestRemovePlayer && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onRequestRemovePlayer({
+                              id: ch.id,
+                              name: ch.name,
+                              race: ch.race,
+                              className: ch.className,
+                              level: ch.level,
+                              hasAvatar: Boolean(ch.avatarDataUrl),
+                              isOnline: true,
+                            })
+                          }
+                          title={`Remover ${ch.name} da campanha`}
+                          aria-label={`Remover ${ch.name} da campanha`}
+                          className="w-7 h-7 rounded-md border border-subtle bg-surface text-ink-muted hover:text-[#E88A87] hover:bg-crimson-soft hover:border-crimson flex items-center justify-center transition-colors cursor-pointer"
+                        >
+                          <UserMinus className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 );

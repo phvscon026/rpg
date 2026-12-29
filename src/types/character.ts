@@ -67,6 +67,14 @@ export interface CharacterTrait {
   usesRemaining?: number;
 }
 
+export interface CharacterSyncMeta {
+  linkedCampaignIds: string[];
+  lastSyncedAt: string | null;
+  pendingSync: boolean;
+  pendingAvatarSync: boolean;
+  pendingPdfSync: boolean;
+}
+
 export interface Character {
   id: string;
   campaignId: string;
@@ -77,12 +85,25 @@ export interface Character {
   level: number;
   background?: string;
   avatarBlobId?: string;
+  /** URL relativa do avatar no servidor local (/uploads/avatars/...), nunca Base64 */
+  avatarUrl?: string;
   avatarColor: string;
-  inspiration: boolean;
+  inspiration: number;
+
+  /** PDF de ficha vinculado (IndexedDB offline e/ou URL relativa no servidor local) */
+  pdfSheetBlobId?: string;
+  pdfSheetUrl?: string;
+  pdfSheetFileName?: string;
 
   abilities: Record<AbilityKey, number>;
+  /** Bônus de proficiência manual (null/undefined usa o cálculo automático pelo nível) */
+  customProficiencyBonus?: number | null;
   savingThrowProficiencies: Record<AbilityKey, boolean>;
+  /** Bônus manuais por salvaguarda (sobrescreve o cálculo automático quando definido) */
+  savingThrowOverrides?: Partial<Record<AbilityKey, number>>;
   skills: Record<string, ProficiencyLevel>;
+  /** Bônus manuais por perícia (sobrescreve o cálculo automático quando definido) */
+  skillOverrides?: Record<string, number>;
 
   hpCurrent: number;
   hpMax: number;

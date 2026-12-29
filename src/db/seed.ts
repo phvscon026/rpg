@@ -40,7 +40,7 @@ export async function ensureSeedData(): Promise<Campaign | null> {
     level: 5,
     background: 'Soldado',
     avatarColor: '#d99b26',
-    inspiration: true,
+    inspiration: 1,
     abilities: {
       str: 16,
       dex: 10,

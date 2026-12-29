@@ -1,51 +1,24 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { motion } from 'framer-motion';
-import { BookMarked, Inbox, Plus, Search, Skull, Sparkles, Trash2, Upload } from 'lucide-react';
-import { Button, Card, getStaggerDelay, MOTION_EASE } from '../../../components/ui';
+import { BookMarked, Plus, Search, Skull, Trash2, Upload } from 'lucide-react';
+import { Badge, Button, Card, getStaggerDelay, MOTION_EASE } from '../../../components/ui';
 import { db } from '../../../db/database';
-import { fetchReviewQueueApi, type ReviewQueueItemDto } from '../../../lib/aiApi';
-import { getSocket } from '../../../lib/socket';
 import { useCombatStore } from '../../../stores/useCombatStore';
 import type { Monster } from '../../../types';
-import { GenerateMonsterModal } from './GenerateMonsterModal';
 import { MonsterCard } from './MonsterCard';
 import { MonsterFormModal } from './MonsterFormModal';
-import { ReviewQueuePanel } from './ReviewQueuePanel';
 
 interface BestiaryPanelProps {
   campaignId: string;
-  aiOnline: boolean;
 }
 
-export function BestiaryPanel({ campaignId, aiOnline }: BestiaryPanelProps) {
+export function BestiaryPanel({ campaignId }: BestiaryPanelProps) {
   const importInputRef = useRef<HTMLInputElement>(null);
-  const [viewMode, setViewMode] = useState<'bestiary' | 'review'>('bestiary');
   const [search, setSearch] = useState('');
   const [openIds, setOpenIds] = useState<string[]>([]);
   const [formOpen, setFormOpen] = useState(false);
-  const [generateOpen, setGenerateOpen] = useState(false);
   const [editingMonster, setEditingMonster] = useState<Monster | null>(null);
-  const [reviewQueue, setReviewQueue] = useState<ReviewQueueItemDto[]>([]);
-
-  const refreshReviewQueue = useCallback(async () => {
-    const items = await fetchReviewQueueApi(campaignId);
-    setReviewQueue(items);
-  }, [campaignId]);
-
-  useEffect(() => {
-    void refreshReviewQueue();
-    const socket = getSocket();
-    const onExtractionUpdate = () => {
-      void refreshReviewQueue();
-    };
-    socket.on('ai:extraction:progress', onExtractionUpdate);
-    socket.on('ai:extraction:complete', onExtractionUpdate);
-    return () => {
-      socket.off('ai:extraction:progress', onExtractionUpdate);
-      socket.off('ai:extraction:complete', onExtractionUpdate);
-    };
-  }, [refreshReviewQueue]);
 
   const addMonsterInstances = useCombatStore((s) => s.addMonsterInstances);
 
@@ -139,47 +112,19 @@ export function BestiaryPanel({ campaignId, aiOnline }: BestiaryPanelProps) {
     <div className="space-y-4">
       <Card className="p-3.5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1 bg-inset p-1 rounded-md border border-subtle">
-            <button
-              type="button"
-              onClick={() => setViewMode('bestiary')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold cursor-pointer transition-colors ${
-                viewMode === 'bestiary'
-                  ? 'bg-brass text-canvas'
-                  : 'text-ink-secondary hover:text-ink'
-              }`}
-            >
-              <Skull className="w-3.5 h-3.5" />
-              <span className="tabular-stat">Bestiário ({monsters?.length ?? 0})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setViewMode('review');
-                void refreshReviewQueue();
-              }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold cursor-pointer transition-colors ${
-                viewMode === 'review'
-                  ? 'bg-copper text-ink'
-                  : 'text-ink-secondary hover:text-ink'
-              }`}
-            >
-              <Inbox className="w-3.5 h-3.5" />
-              <span className="tabular-stat">Fila de Revisão ({reviewQueue.length})</span>
-            </button>
+          <div className="flex items-center gap-2">
+            <Skull className="w-4 h-4 text-brass" />
+            <h3 className="text-sm font-bold text-ink font-editorial tabular-stat">
+              Bestiário ({monsters?.length ?? 0})
+            </h3>
+            {openMonsters.length > 0 && (
+              <Badge variant="gold" className="tabular-stat">
+                {openMonsters.length} abertos
+              </Badge>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={!aiOnline}
-              title={aiOnline ? 'Gerar ficha de monstro com IA local' : 'Ollama offline'}
-              icon={<Sparkles className="w-3.5 h-3.5 text-brass" />}
-              onClick={() => setGenerateOpen(true)}
-            >
-              Gerar com IA
-            </Button>
             <Button
               variant="secondary"
               size="sm"
@@ -209,72 +154,58 @@ export function BestiaryPanel({ campaignId, aiOnline }: BestiaryPanelProps) {
           </div>
         </div>
 
-        {viewMode === 'bestiary' && (
-          <>
-            <div className="relative">
-              <Search className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                placeholder="Buscar monstro por nome, tipo ou ND..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="h-9 w-full rounded-md bg-inset border border-strong pl-9 pr-3 text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:border-brass"
-              />
-            </div>
+        <div className="relative">
+          <Search className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            placeholder="Buscar monstro por nome, tipo ou ND..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="h-9 w-full rounded-md bg-inset border border-strong pl-9 pr-3 text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:border-brass"
+          />
+        </div>
 
-            <div className="flex flex-wrap gap-2 max-h-40 overflow-y-auto pr-1">
-              {filtered.map((m) => {
-                const isOpen = openIds.includes(m.id);
-                return (
-                  <div
-                    key={m.id}
-                    className={`inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1.5 rounded-md border text-xs transition-colors ${
-                      isOpen
-                        ? 'bg-brass-soft border-brass text-brass'
-                        : 'bg-inset border-subtle text-ink hover:border-strong'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => toggleOpen(m.id)}
-                      className="inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <span
-                        className="w-2.5 h-2.5 rounded-xs"
-                        style={{ backgroundColor: m.tokenColor }}
-                      />
-                      <span className="font-semibold">{m.name}</span>
-                      <span className="text-[10px] text-ink-secondary tabular-stat">
-                        ND {m.challengeRating}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(m.id)}
-                      aria-label={`Excluir ${m.name}`}
-                      className="p-0.5 rounded text-ink-muted hover:text-[#E88A87] cursor-pointer"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </>
-        )}
+        <div className="flex flex-wrap gap-2 max-h-40 overflow-y-auto pr-1">
+          {filtered.map((m) => {
+            const isOpen = openIds.includes(m.id);
+            return (
+              <div
+                key={m.id}
+                className={`inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1.5 rounded-md border text-xs transition-colors ${
+                  isOpen
+                    ? 'bg-brass-soft border-brass text-brass'
+                    : 'bg-inset border-subtle text-ink hover:border-strong'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => toggleOpen(m.id)}
+                  className="inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <span
+                    className="w-2.5 h-2.5 rounded-xs"
+                    style={{ backgroundColor: m.tokenColor }}
+                  />
+                  <span className="font-semibold">{m.name}</span>
+                  <span className="text-[10px] text-ink-secondary tabular-stat">
+                    ND {m.challengeRating}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDelete(m.id)}
+                  aria-label={`Excluir ${m.name}`}
+                  className="p-0.5 rounded text-ink-muted hover:text-[#E88A87] cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
       </Card>
 
-      {viewMode === 'review' ? (
-        <ReviewQueuePanel
-          campaignId={campaignId}
-          items={reviewQueue}
-          onRefresh={refreshReviewQueue}
-          onApprovedMonsters={(ids) => {
-            setOpenIds((prev) => Array.from(new Set([...prev, ...ids])));
-            setViewMode('bestiary');
-          }}
-        />
-      ) : openMonsters.length === 0 ? (
+      {openMonsters.length === 0 ? (
         <Card className="p-8 text-center text-ink-secondary space-y-2 border-dashed border-strong">
           <BookMarked className="w-8 h-8 mx-auto text-ink-muted" />
           <p className="text-sm font-semibold text-ink">
@@ -315,16 +246,6 @@ export function BestiaryPanel({ campaignId, aiOnline }: BestiaryPanelProps) {
         campaignId={campaignId}
         editingMonster={editingMonster}
         onSave={handleSaveMonster}
-      />
-
-      <GenerateMonsterModal
-        open={generateOpen}
-        onClose={() => setGenerateOpen(false)}
-        campaignId={campaignId}
-        onGeneratedToQueue={async () => {
-          await refreshReviewQueue();
-          setViewMode('review');
-        }}
       />
     </div>
   );

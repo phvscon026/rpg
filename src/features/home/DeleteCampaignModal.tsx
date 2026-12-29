@@ -78,8 +78,7 @@ export function DeleteCampaignModal({
               <strong className="text-ink">{campaign.name}</strong>.
             </p>
             <p className="text-ink-muted">
-              Todos os dados vinculados serão removidos do banco local, do disco e da fila de
-              revisão de IA:
+              Todos os dados vinculados abaixo serão removidos do banco local e do disco:
             </p>
           </div>
         </div>

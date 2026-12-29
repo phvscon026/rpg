@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -6,15 +6,41 @@ import {
   AlertTriangle,
   ArrowLeft,
   BookText,
+  Check,
+  CheckCircle2,
   Dices,
+  FileText,
+  FileUp,
+  Loader2,
+  LogOut,
   Plus,
+  Save,
+  Trash2,
+  UploadCloud,
   UserCircle2,
   Users,
   Wifi,
   WifiOff,
 } from 'lucide-react';
 import { db } from '../../db/database';
-import { buildSyncPayload, getSocket } from '../../lib/socket';
+import {
+  deleteCharacterComplete,
+  purgeCharacterLocally,
+  saveCharacterPdfSheet,
+} from '../../db/characters';
+import {
+  pullCharacterFromServer,
+  pushCharacterToServer,
+  syncCharacterWithServer,
+  type SyncConflict,
+} from '../../lib/bidirectionalSync';
+import { getCharacterSyncMeta } from '../../lib/characterSyncMeta';
+import {
+  buildSyncPayload,
+  emitSessionLeave,
+  getSocket,
+  sendBeaconSessionLeave,
+} from '../../lib/socket';
 import { useSessionStore } from '../../stores/useSessionStore';
 import {
   Badge,
@@ -22,24 +48,32 @@ import {
   INDICATOR_SPRING,
   Input,
   Modal,
+  MODAL_PANEL_VARIANTS,
   TAB_CONTENT_VARIANTS,
   TAP_FEEDBACK,
 } from '../../components/ui';
 import { CharacterSheet } from './CharacterSheet';
+import { DeleteCharacterModal } from './DeleteCharacterModal';
+import { DiceRollerDrawer, type QuickRollRequest } from './DiceRollerDrawer';
 import { NotesView } from './NotesView';
-import { DiceRollerDrawer } from './DiceRollerDrawer';
+import { PdfSheetEditor } from './PdfSheetEditor';
+import { SyncConflictModal } from './SyncConflictModal';
 import {
   createBlankCharacter,
   registerCharacterSyncListener,
+  saveCharacterExplicit,
+  serializeCharacterSnapshot,
   updateCharacter,
 } from './useCharacterSync';
 import type { Character } from '../../types';
 
-type PlayerSection = 'sheet' | 'notes';
+type PlayerSection = 'sheet' | 'pdf' | 'notes';
 
 export function PlayerLayout() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const importPdfInputRef = useRef<HTMLInputElement>(null);
+
   const {
     activeCampaignId,
     activeCharacterId,
@@ -48,26 +82,93 @@ export function PlayerLayout() {
     roomCode,
     connected,
     setRoom,
+    setKickedNotice,
   } = useSessionStore();
 
   const [section, setSection] = useState<PlayerSection>('sheet');
   const [diceOpen, setDiceOpen] = useState(false);
+  const [quickRollRequest, setQuickRollRequest] = useState<QuickRollRequest | null>(null);
   const [charPickerOpen, setCharPickerOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Character | null>(null);
   const [roomModalOpen, setRoomModalOpen] = useState(false);
   const [roomInput, setRoomInput] = useState(roomCode ?? '');
   const [newCharName, setNewCharName] = useState('');
   const [campaignClosedNotice, setCampaignClosedNotice] = useState(false);
+  const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saved' | 'error'>('idle');
+  const [savedSnapshotVersion, setSavedSnapshotVersion] = useState(0);
+  const [syncConflict, setSyncConflict] = useState<SyncConflict | null>(null);
+  const [linkingCharId, setLinkingCharId] = useState<string | null>(null);
+  const savedSnapshotsRef = useRef<Map<string, string>>(new Map());
+  const savedFeedbackTimerRef = useRef<number | null>(null);
+  const latestCharacterRef = useRef<Character | null>(null);
 
   const campaigns = useLiveQuery(() => db.campaigns.toArray(), []);
   const campaignId = activeCampaignId ?? campaigns?.[0]?.id ?? '';
 
-  const characters = useLiveQuery(
-    () => (campaignId ? db.characters.where('campaignId').equals(campaignId).toArray() : []),
-    [campaignId],
+  const allLocalCharacters = useLiveQuery(() => db.characters.toArray(), []);
+
+  const characters = useMemo(
+    () => (allLocalCharacters ?? []).filter((c) => c.campaignId === campaignId),
+    [allLocalCharacters, campaignId],
+  );
+
+  const otherOfflineCharacters = useMemo(
+    () => (allLocalCharacters ?? []).filter((c) => c.campaignId !== campaignId),
+    [allLocalCharacters, campaignId],
   );
 
   const activeCharacter =
     characters?.find((c) => c.id === activeCharacterId) ?? characters?.[0] ?? null;
+
+  // Mantém referência síncrona da ficha ativa e inicializa snapshot salvo ao carregar personagem
+  useEffect(() => {
+    latestCharacterRef.current = activeCharacter;
+    if (activeCharacter && !savedSnapshotsRef.current.has(activeCharacter.id)) {
+      savedSnapshotsRef.current.set(
+        activeCharacter.id,
+        serializeCharacterSnapshot(activeCharacter),
+      );
+      setSavedSnapshotVersion((v) => v + 1);
+    }
+  }, [activeCharacter]);
+
+  useEffect(() => {
+    return () => {
+      if (savedFeedbackTimerRef.current) {
+        window.clearTimeout(savedFeedbackTimerRef.current);
+      }
+    };
+  }, []);
+
+  const hasUnsavedChanges = useMemo(() => {
+    if (!activeCharacter) return false;
+    const saved = savedSnapshotsRef.current.get(activeCharacter.id);
+    if (!saved) return false;
+    return serializeCharacterSnapshot(activeCharacter) !== saved;
+  }, [activeCharacter, savedSnapshotVersion]);
+
+  const activeSessionRef = useRef({
+    roomCode: roomCode as string | null,
+    campaignId: campaignId as string,
+    characterId: activeCharacter?.id ?? null,
+  });
+
+  useEffect(() => {
+    activeSessionRef.current = {
+      roomCode,
+      campaignId,
+      characterId: activeCharacter?.id ?? null,
+    };
+  }, [roomCode, campaignId, activeCharacter?.id]);
+
+  function showToast(type: 'success' | 'error', message: string) {
+    setToast({ type, message });
+    window.setTimeout(() => {
+      setToast((prev) => (prev?.message === message ? null : prev));
+    }, 3200);
+  }
 
   // Auto-limpa localStorage caso o último personagem salvo não exista mais nesta campanha
   useEffect(() => {
@@ -83,9 +184,15 @@ export function PlayerLayout() {
 
   useEffect(() => {
     const socket = getSocket();
+
     function handleCampaignDeleted(payload?: { campaignId?: string }) {
       if (!payload?.campaignId) return;
       if (payload.campaignId === campaignId || payload.campaignId === activeCampaignId) {
+        emitSessionLeave({
+          roomCode: activeSessionRef.current.roomCode,
+          campaignId: activeSessionRef.current.campaignId,
+          characterId: activeSessionRef.current.characterId,
+        });
         setActiveCharacterId(null);
         setActiveCampaignId(null);
         setRoom(null, false);
@@ -93,11 +200,68 @@ export function PlayerLayout() {
         setCampaignClosedNotice(true);
       }
     }
+
+    async function handleSessionKicked(payload?: {
+      campaignId?: string;
+      characterId?: string;
+      reason?: string;
+    }) {
+      const kickedCharId = payload?.characterId;
+      const kickedCampId = payload?.campaignId ?? activeSessionRef.current.campaignId;
+      if (kickedCharId && activeSessionRef.current.characterId && kickedCharId !== activeSessionRef.current.characterId) {
+        return;
+      }
+
+      setRoom(null, false);
+      setActiveCharacterId(null);
+      setActiveCampaignId(null);
+      setSearchParams({});
+
+      if (kickedCharId) {
+        await purgeCharacterLocally(kickedCampId || '', kickedCharId).catch(() => {});
+      }
+
+      setKickedNotice(
+        payload?.reason || 'Você e seu personagem foram removidos desta campanha pelo Mestre.',
+      );
+      navigate('/', { replace: true });
+    }
+
     socket.on('campaign:deleted', handleCampaignDeleted);
+    socket.on('session:kicked', handleSessionKicked);
     return () => {
       socket.off('campaign:deleted', handleCampaignDeleted);
+      socket.off('session:kicked', handleSessionKicked);
     };
-  }, [campaignId, activeCampaignId, setActiveCampaignId, setActiveCharacterId, setRoom, setSearchParams]);
+  }, [
+    campaignId,
+    activeCampaignId,
+    navigate,
+    setActiveCampaignId,
+    setActiveCharacterId,
+    setKickedNotice,
+    setRoom,
+    setSearchParams,
+  ]);
+
+  // Notifica saída limpa ao fechar aba/navegador (pagehide / beforeunload)
+  useEffect(() => {
+    if (!roomCode || !activeCharacter?.id) return;
+
+    function handlePageExit() {
+      const { roomCode: rc, campaignId: cid, characterId: chId } = activeSessionRef.current;
+      if (rc && chId) {
+        sendBeaconSessionLeave({ roomCode: rc, campaignId: cid, characterId: chId });
+      }
+    }
+
+    window.addEventListener('pagehide', handlePageExit);
+    window.addEventListener('beforeunload', handlePageExit);
+    return () => {
+      window.removeEventListener('pagehide', handlePageExit);
+      window.removeEventListener('beforeunload', handlePageExit);
+    };
+  }, [roomCode, activeCharacter?.id]);
 
   useEffect(() => {
     const queryRoom = searchParams.get('sala')?.trim().toUpperCase();
@@ -116,11 +280,41 @@ export function PlayerLayout() {
       if (!activeCharacter) return;
       const payload = await buildSyncPayload(activeCharacter);
       socket.emit(
-        'player:join-room',
-        { roomCode: currentCode, character: payload },
-        (res?: { ok: boolean }) => {
+        'session:join',
+        { roomCode: currentCode, campaignId, character: payload },
+        (res?: { ok: boolean; campaignId?: string | null }) => {
           if (res?.ok) {
             setRoom(currentCode, true);
+            const targetCampaignId = res.campaignId || campaignId;
+            if (targetCampaignId && activeCharacter) {
+              void syncCharacterWithServer(targetCampaignId, activeCharacter, currentCode)
+                .then((syncRes) => {
+                  if (syncRes.status === 'pushed') {
+                    savedSnapshotsRef.current.set(
+                      syncRes.character.id,
+                      serializeCharacterSnapshot(syncRes.character),
+                    );
+                    setSavedSnapshotVersion((v) => v + 1);
+                    showToast('success', 'Alterações offline sincronizadas com a mesa.');
+                  } else if (syncRes.status === 'pulled') {
+                    savedSnapshotsRef.current.set(
+                      syncRes.character.id,
+                      serializeCharacterSnapshot(syncRes.character),
+                    );
+                    setSavedSnapshotVersion((v) => v + 1);
+                    showToast('success', 'Ficha atualizada com a versão da mesa.');
+                  } else if (syncRes.status === 'conflict') {
+                    setSyncConflict(syncRes.conflict);
+                  } else if (syncRes.status === 'up-to-date') {
+                    savedSnapshotsRef.current.set(
+                      syncRes.character.id,
+                      serializeCharacterSnapshot(syncRes.character),
+                    );
+                    setSavedSnapshotVersion((v) => v + 1);
+                  }
+                })
+                .catch(() => {});
+            }
           }
         },
       );
@@ -142,6 +336,7 @@ export function PlayerLayout() {
       const payload = await buildSyncPayload(updatedChar);
       socket.emit('player:sync-character', {
         roomCode: currentCode,
+        campaignId,
         character: payload,
       });
     });
@@ -151,11 +346,130 @@ export function PlayerLayout() {
       socket.off('connect', joinAndSync);
       socket.off('disconnect', handleDisconnect);
     };
-  }, [roomCode, activeCharacter?.id, setRoom]);
+  }, [roomCode, activeCharacter?.id, campaignId, setRoom]);
+
+  const handleExplicitSave = useCallback(
+    async (options?: { silent?: boolean }): Promise<boolean> => {
+      if (isSaving || !latestCharacterRef.current) return true;
+
+      // Consolida qualquer input inline focado (perícias, salvaguardas, inspiração, PV) antes de salvar
+      const activeEl = document.activeElement as HTMLElement | null;
+      if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA')) {
+        activeEl.blur();
+        await new Promise((resolve) => window.setTimeout(resolve, 0));
+      }
+
+      const targetChar = latestCharacterRef.current;
+      if (!targetChar) return true;
+
+      setIsSaving(true);
+      setSaveStatus('idle');
+      if (savedFeedbackTimerRef.current) {
+        window.clearTimeout(savedFeedbackTimerRef.current);
+        savedFeedbackTimerRef.current = null;
+      }
+
+      try {
+        const result = await saveCharacterExplicit(targetChar, {
+          roomCode: activeSessionRef.current.roomCode,
+        });
+        savedSnapshotsRef.current.set(
+          result.character.id,
+          serializeCharacterSnapshot(result.character),
+        );
+        setSavedSnapshotVersion((v) => v + 1);
+        setSaveStatus('saved');
+
+        if (!options?.silent) {
+          showToast(
+            'success',
+            result.mode === 'online'
+              ? 'Ficha salva e sincronizada com a mesa'
+              : result.mode === 'offline-fallback'
+                ? 'Sem conexão — alterações salvas localmente e serão enviadas ao reconectar'
+                : 'Ficha salva localmente (Modo Offline)',
+          );
+        }
+
+        savedFeedbackTimerRef.current = window.setTimeout(() => {
+          setSaveStatus((prev) => (prev === 'saved' ? 'idle' : prev));
+        }, 2000);
+        return true;
+      } catch (err) {
+        setSaveStatus('error');
+        showToast(
+          'error',
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível salvar a ficha. Tente novamente.',
+        );
+        return false;
+      } finally {
+        setIsSaving(false);
+      }
+    },
+    [isSaving],
+  );
+
+  // Atalho Ctrl+S / Cmd+S na aba Ficha
+  useEffect(() => {
+    if (section !== 'sheet' || !activeCharacter) return;
+
+    function handleKeyDown(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void handleExplicitSave();
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [section, activeCharacter, handleExplicitSave]);
+
+  async function handleSwitchSection(nextSection: PlayerSection) {
+    if (nextSection === section) return;
+    if (section === 'sheet' && hasUnsavedChanges) {
+      await handleExplicitSave({ silent: true });
+    }
+    setSection(nextSection);
+  }
+
+  async function handleLeaveTable(options?: { navigateHome?: boolean; silent?: boolean }) {
+    if (hasUnsavedChanges) {
+      await handleExplicitSave({ silent: true });
+    }
+    const { roomCode: rc, campaignId: cid, characterId: chId } = activeSessionRef.current;
+    if (rc) {
+      emitSessionLeave({ roomCode: rc, campaignId: cid, characterId: chId });
+    }
+    setRoom(null, false);
+    setSearchParams({});
+    if (options?.navigateHome) {
+      navigate('/');
+    } else if (!options?.silent) {
+      showToast('success', 'Você saiu da sessão da mesa.');
+    }
+  }
+
+  function handleQuickRoll(label: string, modifier: number) {
+    setQuickRollRequest({ id: Date.now(), label, modifier });
+    setDiceOpen(true);
+  }
 
   async function handlePatch(patch: Partial<Character>) {
-    if (!activeCharacter) return;
-    await updateCharacter(activeCharacter, patch);
+    const base = latestCharacterRef.current ?? activeCharacter;
+    if (!base) return;
+    const optimistic: Character = {
+      ...base,
+      ...patch,
+      updatedAt: Date.now(),
+    };
+    latestCharacterRef.current = optimistic;
+    if (saveStatus === 'error' || saveStatus === 'saved') {
+      setSaveStatus('idle');
+    }
+    const savedLocal = await updateCharacter(base, patch);
+    latestCharacterRef.current = savedLocal;
   }
 
   async function handleCreateCharacter(e: React.FormEvent) {
@@ -166,11 +480,96 @@ export function PlayerLayout() {
     setActiveCharacterId(created.id);
     setNewCharName('');
     setCharPickerOpen(false);
+    showToast('success', `Ficha "${created.name}" criada.`);
+  }
+
+  async function handleQuickImportPdfCharacter(file: File) {
+    if (!campaignId) return;
+    const baseName = file.name.replace(/\.pdf$/i, '').trim() || 'Personagem PDF';
+    const created = createBlankCharacter(campaignId, baseName);
+    await db.characters.add(created);
+    await saveCharacterPdfSheet(created, file, file.name);
+    setActiveCharacterId(created.id);
+    setSection('pdf');
+    setCharPickerOpen(false);
+    showToast('success', `Ficha "${baseName}" importada com PDF.`);
+  }
+
+  async function handleConfirmDeleteCharacter(target: Character) {
+    const { remainingCharacters } = await deleteCharacterComplete(target);
+    if (activeCharacter?.id === target.id || activeCharacterId === target.id) {
+      setActiveCharacterId(remainingCharacters[0]?.id ?? null);
+    }
+    showToast('success', `Ficha "${target.name}" excluída.`);
+  }
+
+  async function handleUseOfflineCharacterInSession(offlineChar: Character) {
+    if (!campaignId || linkingCharId) return;
+    setLinkingCharId(offlineChar.id);
+    try {
+      if (roomCode && activeCharacter && offlineChar.id !== activeCharacter.id) {
+        emitSessionLeave({
+          roomCode,
+          campaignId,
+          characterId: activeCharacter.id,
+        });
+      }
+
+      if (roomCode) {
+        const synced = await pushCharacterToServer(campaignId, offlineChar, roomCode);
+        savedSnapshotsRef.current.set(synced.id, serializeCharacterSnapshot(synced));
+        setSavedSnapshotVersion((v) => v + 1);
+        setActiveCharacterId(synced.id);
+        setCharPickerOpen(false);
+        showToast('success', `"${synced.name}" vinculada e sincronizada com a sessão.`);
+      } else {
+        const moved: Character = {
+          ...offlineChar,
+          campaignId,
+          updatedAt: Date.now(),
+        };
+        await db.characters.put(moved);
+        setActiveCharacterId(moved.id);
+        setCharPickerOpen(false);
+        showToast('success', `"${moved.name}" movida para esta campanha.`);
+      }
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error ? err.message : 'Erro ao vincular ficha offline à sessão.',
+      );
+    } finally {
+      setLinkingCharId(null);
+    }
+  }
+
+  async function handleResolveSyncConflict(choice: 'local' | 'server') {
+    if (!syncConflict) return;
+    const { campaignId: cId, localCharacter, serverCharacter } = syncConflict;
+    if (choice === 'local') {
+      const pushed = await pushCharacterToServer(cId, localCharacter, roomCode);
+      savedSnapshotsRef.current.set(pushed.id, serializeCharacterSnapshot(pushed));
+      setSavedSnapshotVersion((v) => v + 1);
+      showToast('success', 'Versão deste dispositivo enviada para a mesa.');
+    } else {
+      const pulled = await pullCharacterFromServer(cId, serverCharacter, localCharacter);
+      savedSnapshotsRef.current.set(pulled.id, serializeCharacterSnapshot(pulled));
+      setSavedSnapshotVersion((v) => v + 1);
+      showToast('success', 'Ficha atualizada com a versão da mesa.');
+    }
+    setSyncConflict(null);
   }
 
   function handleConnectRoomSubmit(e: React.FormEvent) {
     e.preventDefault();
     const cleaned = roomInput.trim().toUpperCase();
+    if (roomCode && cleaned !== roomCode) {
+      emitSessionLeave({
+        roomCode,
+        campaignId,
+        characterId: activeCharacter?.id ?? null,
+      });
+    }
     if (!cleaned) {
       setRoom(null, false);
       setSearchParams({});
@@ -189,8 +588,9 @@ export function PlayerLayout() {
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
-              onClick={() => navigate('/')}
+              onClick={() => void handleLeaveTable({ navigateHome: true, silent: true })}
               aria-label="Voltar ao início"
+              title={roomCode ? 'Sair da mesa e voltar ao início' : 'Voltar ao início'}
               className="p-2 rounded-md text-ink-secondary hover:text-ink hover:bg-elevated cursor-pointer transition-colors"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -231,6 +631,7 @@ export function PlayerLayout() {
               {(
                 [
                   { id: 'sheet', label: 'Ficha' },
+                  { id: 'pdf', label: 'PDF' },
                   { id: 'notes', label: 'Anotações' },
                 ] as { id: PlayerSection; label: string }[]
               ).map((item) => {
@@ -239,7 +640,7 @@ export function PlayerLayout() {
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setSection(item.id)}
+                    onClick={() => void handleSwitchSection(item.id)}
                     className={`relative px-3 py-1.5 rounded text-xs font-semibold cursor-pointer transition-colors ${
                       active ? 'text-canvas' : 'text-ink-secondary hover:text-ink'
                     }`}
@@ -256,6 +657,75 @@ export function PlayerLayout() {
                 );
               })}
             </div>
+
+            {section === 'sheet' && activeCharacter && (
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={() => void handleExplicitSave()}
+                title={
+                  isSaving
+                    ? 'Salvando ficha...'
+                    : saveStatus === 'error'
+                      ? 'Erro ao salvar — clique para tentar novamente (Ctrl+S)'
+                      : hasUnsavedChanges
+                        ? 'Há alterações pendentes — clique para salvar (Ctrl+S)'
+                        : 'Forçar salvamento e sincronização da ficha (Ctrl+S)'
+                }
+                className={`h-8 px-2.5 rounded-md border inline-flex items-center gap-1.5 text-xs font-semibold shrink-0 cursor-pointer transition-colors disabled:opacity-60 disabled:pointer-events-none ${
+                  isSaving
+                    ? 'bg-inset border-strong text-ink-secondary'
+                    : saveStatus === 'error'
+                      ? 'bg-crimson-soft border-crimson text-[#E88A87]'
+                      : saveStatus === 'saved'
+                        ? 'bg-verdigris-soft border-verdigris text-[#82C9A0]'
+                        : hasUnsavedChanges
+                          ? 'bg-brass border-brass text-canvas hover:bg-brass-hover'
+                          : 'bg-inset border-strong text-ink-secondary hover:text-ink hover:border-brass'
+                }`}
+              >
+                {isSaving ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                ) : saveStatus === 'error' ? (
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                ) : saveStatus === 'saved' ? (
+                  <Check className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <Save className="w-3.5 h-3.5 shrink-0" />
+                )}
+
+                {isSaving ? (
+                  <span>Salvando...</span>
+                ) : saveStatus === 'error' ? (
+                  <span>Erro</span>
+                ) : saveStatus === 'saved' ? (
+                  <span>Salvo</span>
+                ) : hasUnsavedChanges ? (
+                  <>
+                    <span className="hidden sm:inline">Salvar Ficha</span>
+                    <span className="sm:hidden">Salvar</span>
+                    <span
+                      className="w-1.5 h-1.5 rounded-full bg-canvas shrink-0"
+                      aria-hidden="true"
+                    />
+                  </>
+                ) : (
+                  <span>Salvar</span>
+                )}
+              </button>
+            )}
+
+            {roomCode && (
+              <button
+                type="button"
+                onClick={() => void handleLeaveTable()}
+                title="Sair da sessão da mesa (volta ao Modo Offline)"
+                className="h-8 px-2.5 rounded-md border border-strong bg-inset text-ink-secondary hover:text-[#E88A87] hover:bg-crimson-soft hover:border-crimson inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-colors"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Sair da Mesa</span>
+              </button>
+            )}
 
             <Button
               variant="secondary"
@@ -298,27 +768,55 @@ export function PlayerLayout() {
             </Button>
           </div>
         ) : !activeCharacter ? (
-          <div className="p-8 rounded-lg surface-card text-center space-y-4">
-            <p className="text-ink-secondary">Nenhuma ficha nesta campanha ainda.</p>
-            <Button
-              variant="primary"
-              icon={<Plus className="w-4 h-4" />}
-              onClick={() => setCharPickerOpen(true)}
-            >
-              Criar Personagem
-            </Button>
+          <div className="p-8 sm:p-10 rounded-lg surface-card border-dashed border-strong text-center space-y-4 max-w-lg mx-auto mt-6">
+            <div className="w-12 h-12 rounded-md bg-brass-soft border border-brass text-brass flex items-center justify-center mx-auto">
+              <UserCircle2 className="w-6 h-6" />
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="text-xl font-bold text-ink font-editorial">
+                Nenhuma ficha nesta campanha
+              </h2>
+              <p className="text-sm text-ink-secondary">
+                Crie uma nova ficha interativa D&D 5e ou importe diretamente uma ficha em PDF para
+                preencher e editar na tela.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+              <Button
+                variant="primary"
+                size="lg"
+                icon={<Plus className="w-4 h-4" />}
+                onClick={() => setCharPickerOpen(true)}
+              >
+                Nova Ficha
+              </Button>
+              <Button
+                variant="secondary"
+                size="lg"
+                icon={<FileUp className="w-4 h-4 text-brass" />}
+                onClick={() => importPdfInputRef.current?.click()}
+              >
+                Importar Ficha em PDF
+              </Button>
+            </div>
           </div>
         ) : (
           <AnimatePresence mode="wait">
             <motion.div
-              key={section}
+              key={`${activeCharacter.id}-${section}`}
               variants={TAB_CONTENT_VARIANTS}
               initial="initial"
               animate="animate"
               exit="exit"
             >
               {section === 'sheet' ? (
-                <CharacterSheet character={activeCharacter} onPatch={handlePatch} />
+                <CharacterSheet
+                  character={activeCharacter}
+                  onPatch={handlePatch}
+                  onQuickRoll={handleQuickRoll}
+                />
+              ) : section === 'pdf' ? (
+                <PdfSheetEditor character={activeCharacter} />
               ) : (
                 <NotesView campaignId={campaignId} characterId={activeCharacter.id} />
               )}
@@ -327,12 +825,25 @@ export function PlayerLayout() {
         )}
       </main>
 
-      {/* Bottom Navigation (Mobile) com indicador deslizante layoutId */}
+      <input
+        ref={importPdfInputRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) void handleQuickImportPdfCharacter(file);
+          e.target.value = '';
+        }}
+      />
+
+      {/* Bottom Navigation (Mobile) com 4 itens: Ficha | PDF | Notas | Dados */}
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-subtle bg-surface">
-        <div className="grid grid-cols-3 h-16 max-w-lg mx-auto">
+        <div className="grid grid-cols-4 h-16 max-w-lg mx-auto">
           {(
             [
               { id: 'sheet', label: 'Ficha', icon: <UserCircle2 className="w-5 h-5" /> },
+              { id: 'pdf', label: 'PDF', icon: <FileText className="w-5 h-5" /> },
               { id: 'notes', label: 'Notas', icon: <BookText className="w-5 h-5" /> },
             ] as { id: PlayerSection; label: string; icon: React.ReactNode }[]
           ).map((navItem) => {
@@ -342,7 +853,7 @@ export function PlayerLayout() {
                 key={navItem.id}
                 type="button"
                 whileTap={TAP_FEEDBACK}
-                onClick={() => setSection(navItem.id)}
+                onClick={() => void handleSwitchSection(navItem.id)}
                 className={`relative flex flex-col items-center justify-center gap-1 text-xs font-semibold cursor-pointer ${
                   active ? 'text-brass' : 'text-ink-secondary'
                 }`}
@@ -351,7 +862,7 @@ export function PlayerLayout() {
                   <motion.span
                     layoutId="player-mobile-indicator"
                     transition={INDICATOR_SPRING}
-                    className="absolute top-0 inset-x-4 h-[3px] bg-brass"
+                    className="absolute top-0 inset-x-3 h-[3px] bg-brass"
                   />
                 )}
                 {navItem.icon}
@@ -372,48 +883,180 @@ export function PlayerLayout() {
         </div>
       </nav>
 
-      {/* Rolador de Dados */}
-      <DiceRollerDrawer open={diceOpen} onClose={() => setDiceOpen(false)} />
+      {/* Toast */}
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            key="player-toast"
+            variants={MODAL_PANEL_VARIANTS}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            className={`fixed bottom-20 md:bottom-5 right-4 z-50 flex items-center gap-2 px-4 py-2.5 rounded-lg border text-xs font-semibold ${
+              toast.type === 'success'
+                ? 'bg-verdigris-soft border-verdigris text-[#82C9A0]'
+                : 'bg-crimson-soft border-crimson text-[#E88A87]'
+            }`}
+          >
+            {toast.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+            )}
+            <span>{toast.message}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-      {/* Modal Trocar / Criar Personagem */}
+      {/* Rolador de Dados */}
+      <DiceRollerDrawer
+        open={diceOpen}
+        onClose={() => setDiceOpen(false)}
+        quickRollRequest={quickRollRequest}
+      />
+
+      {/* Modal Trocar / Criar / Excluir Personagem */}
       <Modal
         open={charPickerOpen}
         onClose={() => setCharPickerOpen(false)}
         title="Personagens da Campanha"
-        subtitle="Selecione uma ficha existente ou crie uma nova."
+        subtitle="Selecione uma ficha vinculada, traga uma ficha do Modo Offline para esta sessão ou crie uma nova."
         size="sm"
       >
         <div className="space-y-4">
           <div className="space-y-2 max-h-60 overflow-y-auto">
-            {(characters ?? []).map((c) => {
-              const selected = c.id === activeCharacter?.id;
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveCharacterId(c.id);
-                    setCharPickerOpen(false);
-                  }}
-                  className={`w-full flex items-center justify-between p-3 rounded-md border text-left cursor-pointer transition-colors ${
-                    selected
-                      ? 'bg-brass-soft border-brass border-l-[3px]'
-                      : 'bg-inset border-subtle hover:border-strong'
-                  }`}
-                >
-                  <div>
-                    <div className="text-sm font-bold text-ink">{c.name}</div>
-                    <div className="text-xs text-ink-secondary">
-                      {c.race} • {c.className} Nv. {c.level}
+            {(characters ?? []).length === 0 ? (
+              <p className="text-xs text-ink-muted text-center py-4">
+                Nenhuma ficha cadastrada nesta campanha.
+              </p>
+            ) : (
+              (characters ?? []).map((c) => {
+                const selected = c.id === activeCharacter?.id;
+                const hasPdf = Boolean(c.pdfSheetBlobId || c.pdfSheetUrl);
+                const syncMeta = getCharacterSyncMeta(c.id);
+                const isLinked = syncMeta.linkedCampaignIds.includes(campaignId);
+                return (
+                  <div
+                    key={c.id}
+                    onClick={() => {
+                      void (async () => {
+                        if (hasUnsavedChanges && activeCharacter && c.id !== activeCharacter.id) {
+                          await handleExplicitSave({ silent: true });
+                        }
+                        if (roomCode && activeCharacter && c.id !== activeCharacter.id) {
+                          emitSessionLeave({
+                            roomCode,
+                            campaignId,
+                            characterId: activeCharacter.id,
+                          });
+                        }
+                        setActiveCharacterId(c.id);
+                        setCharPickerOpen(false);
+                      })();
+                    }}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        setActiveCharacterId(c.id);
+                        setCharPickerOpen(false);
+                      }
+                    }}
+                    className={`w-full flex items-center justify-between gap-2 p-3 rounded-md border text-left cursor-pointer transition-colors ${
+                      selected
+                        ? 'bg-brass-soft border-brass border-l-[3px]'
+                        : 'bg-inset border-subtle hover:border-strong'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-sm font-bold text-ink truncate">{c.name}</span>
+                        {hasPdf && (
+                          <Badge variant="copper" className="text-[10px]">
+                            PDF
+                          </Badge>
+                        )}
+                        {syncMeta.pendingSync ? (
+                          <Badge variant="copper" className="text-[10px]">
+                            Pendente
+                          </Badge>
+                        ) : isLinked ? (
+                          <Badge variant="success" className="text-[10px]">
+                            Sincronizada
+                          </Badge>
+                        ) : null}
+                      </div>
+                      <div className="text-xs text-ink-secondary truncate">
+                        {c.race} • {c.className} Nv. {c.level}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Badge variant={selected ? 'gold' : 'neutral'} className="tabular-stat">
+                        PV {c.hpCurrent}/{c.hpMax}
+                      </Badge>
+                      <button
+                        type="button"
+                        title={`Excluir ${c.name}`}
+                        aria-label={`Excluir ficha ${c.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDeleteTarget(c);
+                        }}
+                        className="w-8 h-8 rounded-md border border-subtle bg-surface text-ink-muted hover:text-[#E88A87] hover:bg-crimson-soft hover:border-crimson flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
-                  <Badge variant={selected ? 'gold' : 'neutral'} className="tabular-stat">
-                    PV {c.hpCurrent}/{c.hpMax}
-                  </Badge>
-                </button>
-              );
-            })}
+                );
+              })
+            )}
           </div>
+
+          {/* Minhas Fichas Offline (deste dispositivo) prontas para vincular à sessão */}
+          {otherOfflineCharacters.length > 0 && (
+            <div className="pt-3 border-t border-subtle space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-widest text-brass">
+                  Minhas Fichas Offline ({otherOfflineCharacters.length})
+                </span>
+              </div>
+              <div className="space-y-2 max-h-40 overflow-y-auto">
+                {otherOfflineCharacters.map((c) => {
+                  const busy = linkingCharId === c.id;
+                  return (
+                    <div
+                      key={c.id}
+                      className="p-2.5 rounded-md bg-inset border border-subtle flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold text-ink truncate">{c.name}</div>
+                        <div className="text-[11px] text-ink-secondary truncate">
+                          {c.race} • {c.className} Nv. {c.level}
+                        </div>
+                      </div>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={linkingCharId !== null}
+                        icon={
+                          busy ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <UploadCloud className="w-3.5 h-3.5 text-brass" />
+                          )
+                        }
+                        onClick={() => void handleUseOfflineCharacterInSession(c)}
+                      >
+                        {roomCode ? 'Usar nesta Sessão' : 'Trazer p/ Campanha'}
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <form onSubmit={handleCreateCharacter} className="pt-3 border-t border-subtle space-y-3">
             <Input
@@ -423,12 +1066,38 @@ export function PlayerLayout() {
               onChange={(e) => setNewCharName(e.target.value)}
               required
             />
-            <Button type="submit" variant="primary" fullWidth icon={<Plus className="w-4 h-4" />}>
-              Criar Personagem
-            </Button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <Button type="submit" variant="primary" fullWidth icon={<Plus className="w-4 h-4" />}>
+                Nova Ficha
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                fullWidth
+                icon={<FileUp className="w-4 h-4 text-brass" />}
+                onClick={() => importPdfInputRef.current?.click()}
+              >
+                Importar PDF
+              </Button>
+            </div>
           </form>
         </div>
       </Modal>
+
+      {/* Modal de Confirmação de Exclusão de Ficha */}
+      <DeleteCharacterModal
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        character={deleteTarget}
+        onConfirmDelete={handleConfirmDeleteCharacter}
+      />
+
+      {/* Modal de Resolução de Conflitos Offline <-> Online */}
+      <SyncConflictModal
+        conflict={syncConflict}
+        onResolve={handleResolveSyncConflict}
+        onClose={() => setSyncConflict(null)}
+      />
 
       {/* Modal Conexão de Sala */}
       <Modal
@@ -452,8 +1121,7 @@ export function PlayerLayout() {
                 type="button"
                 variant="ghost"
                 onClick={() => {
-                  setRoom(null, false);
-                  setSearchParams({});
+                  void handleLeaveTable();
                   setRoomModalOpen(false);
                 }}
               >
