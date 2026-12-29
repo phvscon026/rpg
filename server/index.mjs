@@ -4,7 +4,6 @@ import path from 'node:path';
 import express from 'express';
 import { Server } from 'socket.io';
 import { RoomManager } from './roomManager.mjs';
-import { createAiRouter } from './src/ai/aiRoutes.ts';
 import { createCampaignRouter } from './src/campaigns/campaignRoutes.ts';
 
 const PORT = Number(process.env.MESAVIVA_PORT || 3001);
@@ -20,7 +19,6 @@ const io = new Server(server, {
 });
 
 app.use('/uploads', express.static(path.resolve(process.cwd(), 'data', 'uploads')));
-app.use('/api/ai', createAiRouter(io));
 app.use('/api/campaigns', createCampaignRouter(io));
 
 const rooms = new RoomManager();

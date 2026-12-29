@@ -1,7 +1,5 @@
 import { Router, type Request, type Response } from 'express';
 import type { Server as SocketIOServer } from 'socket.io';
-import { cancelExtractionJobsForCampaign } from '../ai/bestiaryExtractionJob.ts';
-import { removeReviewItemsForCampaign } from '../ai/reviewQueueStore.ts';
 import {
   deleteServerCampaign,
   listServerCampaigns,
@@ -64,10 +62,6 @@ export function createCampaignRouter(io?: SocketIOServer): Router {
         return;
       }
 
-      const pdfIds = result.deletedCampaign?.pdfIds ?? [];
-      const cancelledJobs = cancelExtractionJobsForCampaign(id, pdfIds);
-      const removedReviewItems = await removeReviewItemsForCampaign(id, pdfIds);
-
       io?.emit('campaign:deleted', { campaignId: id });
 
       res.json({
@@ -76,8 +70,6 @@ export function createCampaignRouter(io?: SocketIOServer): Router {
         remainingCampaigns: result.remainingCampaigns,
         cleanup: {
           deletedFiles: result.deletedFiles,
-          cancelledJobs,
-          removedReviewItems,
         },
       });
     } catch (err) {
