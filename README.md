@@ -10,7 +10,8 @@ Aplicação web responsiva (PC e mobile) para RPG de mesa presencial e online, c
 1. Crie um projeto gratuito em [supabase.com](https://supabase.com).
 2. No painel do projeto, abra **SQL Editor** e cole o conteúdo completo de [`supabase/schema.sql`](./supabase/schema.sql).
 3. Execute o script. Ele cria automaticamente (de forma idempotente):
-   - Tabelas `campaigns`, `sessions`, `characters`, `monsters`, `maps` e `rulebooks` com **RLS ativo**;
+   - Tabelas `profiles`, `campaigns`, `sessions`, `characters`, `monsters`, `maps` e `rulebooks` com **RLS ativo por usuário (`auth.uid()`)** e trigger automático de criação de perfil no cadastro;
+   - **Autenticação Supabase Auth** com rotas protegidas (`/`, `/construtor`, `/personagens/:id`, `/jogador`, `/sessao`, `/mestre`) e tela de login/cadastro/recuperação em `/login`;
    - Funções RPC `SECURITY DEFINER` (`create_table_session`, `join_table_session`, `validate_gm_token`, `end_table_session`, `remove_character_as_gm`, `delete_campaign_complete`) que protegem `sessions.gm_token` contra leitura anônima;
    - Publicação `supabase_realtime` para sincronização ao vivo;
    - Bucket `mesaviva-files` no **Supabase Storage** (pastas `avatars/`, `tokens/`, `maps/`, `sheets/`, `pdfs/` — zero Base64 no banco).

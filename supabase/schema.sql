@@ -26,9 +26,46 @@ $$;
 -- 2. TABELAS PRINCIPAIS
 -- -----------------------------------------------------------------------------
 
+-- 2.0 Perfis de Usuário (sincronizados com auth.users via trigger)
+CREATE TABLE IF NOT EXISTS public.profiles (
+  id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  display_name text NOT NULL DEFAULT '',
+  avatar_url text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+DROP TRIGGER IF EXISTS trg_profiles_updated_at ON public.profiles;
+CREATE TRIGGER trg_profiles_updated_at
+  BEFORE UPDATE ON public.profiles
+  FOR EACH ROW EXECUTE FUNCTION public.mesaviva_set_updated_at();
+
+CREATE OR REPLACE FUNCTION public.mesaviva_handle_new_user()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  INSERT INTO public.profiles (id, display_name)
+  VALUES (
+    NEW.id,
+    COALESCE(NULLIF(trim(NEW.raw_user_meta_data->>'display_name'), ''), split_part(COALESCE(NEW.email, ''), '@', 1), 'Aventureiro')
+  )
+  ON CONFLICT (id) DO NOTHING;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created
+  AFTER INSERT ON auth.users
+  FOR EACH ROW EXECUTE FUNCTION public.mesaviva_handle_new_user();
+
 -- 2.1 Campanhas
 CREATE TABLE IF NOT EXISTS public.campaigns (
   id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  owner_id uuid REFERENCES auth.users(id) ON DELETE SET NULL DEFAULT auth.uid(),
   name text NOT NULL,
   system text NOT NULL DEFAULT 'D&D 5e',
   description text NOT NULL DEFAULT '',
@@ -38,6 +75,10 @@ CREATE TABLE IF NOT EXISTS public.campaigns (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE public.campaigns
+  ADD COLUMN IF NOT EXISTS owner_id uuid REFERENCES auth.users(id) ON DELETE SET NULL DEFAULT auth.uid();
+CREATE INDEX IF NOT EXISTS idx_campaigns_owner_id ON public.campaigns(owner_id);
 
 DROP TRIGGER IF EXISTS trg_campaigns_updated_at ON public.campaigns;
 CREATE TRIGGER trg_campaigns_updated_at
@@ -62,6 +103,7 @@ CREATE INDEX IF NOT EXISTS idx_sessions_active_code ON public.sessions(code) WHE
 -- 2.3 Personagens (preserva o mesmo id do Modo Offline para upsert bidirecional)
 CREATE TABLE IF NOT EXISTS public.characters (
   id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  owner_id uuid REFERENCES auth.users(id) ON DELETE SET NULL DEFAULT auth.uid(),
   campaign_id text REFERENCES public.campaigns(id) ON DELETE SET NULL,
   name text NOT NULL DEFAULT 'Personagem',
   race text NOT NULL DEFAULT 'Humano',
@@ -84,6 +126,9 @@ CREATE TABLE IF NOT EXISTS public.characters (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+ALTER TABLE public.characters
+  ADD COLUMN IF NOT EXISTS owner_id uuid REFERENCES auth.users(id) ON DELETE SET NULL DEFAULT auth.uid();
+CREATE INDEX IF NOT EXISTS idx_characters_owner_id ON public.characters(owner_id);
 CREATE INDEX IF NOT EXISTS idx_characters_campaign_id ON public.characters(campaign_id);
 CREATE INDEX IF NOT EXISTS idx_characters_updated_at ON public.characters(updated_at DESC);
 
@@ -153,6 +198,7 @@ CREATE INDEX IF NOT EXISTS idx_rulebooks_session_code ON public.rulebooks(sessio
 -- 3. ROW LEVEL SECURITY (RLS) E PERMISSÕES
 -- -----------------------------------------------------------------------------
 
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.campaigns ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.characters ENABLE ROW LEVEL SECURITY;
@@ -160,64 +206,279 @@ ALTER TABLE public.monsters ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.maps ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.rulebooks ENABLE ROW LEVEL SECURITY;
 
--- Permissões de tabela para Data API (anon + authenticated)
+-- Permissões de tabela para Data API (authenticated + anon onde aplicável)
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.campaigns TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.characters TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.monsters TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.maps TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.rulebooks TO anon, authenticated;
+GRANT SELECT, UPDATE ON public.profiles TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.campaigns TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.characters TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.monsters TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.maps TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.rulebooks TO authenticated;
+
+-- Revoga acesso direto anônimo às tabelas privadas (exige Supabase Auth)
+REVOKE ALL ON public.profiles FROM anon;
+REVOKE ALL ON public.campaigns FROM anon;
+REVOKE ALL ON public.characters FROM anon;
+REVOKE ALL ON public.monsters FROM anon;
+REVOKE ALL ON public.maps FROM anon;
+REVOKE ALL ON public.rulebooks FROM anon;
 
 -- IMPORTANTE: Tabela sessions NUNCA é acessível diretamente por anon/authenticated
 -- para impedir leitura direta do gm_token. Todo acesso passa pelas RPCs abaixo.
 REVOKE ALL ON public.sessions FROM anon, authenticated;
 
--- Políticas explícitas (TO anon, authenticated) com USING e WITH CHECK
--- Nota: MesaViva opera por código de sala efêmero sem exigir login obrigatório.
+-- Políticas de perfis (cada usuário lê e edita apenas o próprio perfil)
+DROP POLICY IF EXISTS "profiles_select_own" ON public.profiles;
+CREATE POLICY "profiles_select_own"
+  ON public.profiles FOR SELECT
+  TO authenticated
+  USING ((select auth.uid()) = id);
+
+DROP POLICY IF EXISTS "profiles_update_own" ON public.profiles;
+CREATE POLICY "profiles_update_own"
+  ON public.profiles FOR UPDATE
+  TO authenticated
+  USING ((select auth.uid()) = id)
+  WITH CHECK ((select auth.uid()) = id);
+
+-- Políticas para usuários autenticados (TO authenticated) com proteção de propriedade
+-- (dono do registro OU sessão ativa compartilhada para jogos em mesa)
 DROP POLICY IF EXISTS "campaigns_select" ON public.campaigns;
-CREATE POLICY "campaigns_select" ON public.campaigns FOR SELECT TO anon, authenticated USING (true);
+CREATE POLICY "campaigns_select" ON public.campaigns FOR SELECT TO authenticated
+  USING (
+    owner_id IS NULL
+    OR (select auth.uid()) = owner_id
+    OR EXISTS (
+      SELECT 1 FROM public.sessions s
+      WHERE s.campaign_id = public.campaigns.id AND s.is_active = true
+    )
+  );
 DROP POLICY IF EXISTS "campaigns_insert" ON public.campaigns;
-CREATE POLICY "campaigns_insert" ON public.campaigns FOR INSERT TO anon, authenticated WITH CHECK (true);
+CREATE POLICY "campaigns_insert" ON public.campaigns FOR INSERT TO authenticated
+  WITH CHECK (owner_id IS NULL OR (select auth.uid()) = owner_id);
 DROP POLICY IF EXISTS "campaigns_update" ON public.campaigns;
-CREATE POLICY "campaigns_update" ON public.campaigns FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
+CREATE POLICY "campaigns_update" ON public.campaigns FOR UPDATE TO authenticated
+  USING (owner_id IS NULL OR (select auth.uid()) = owner_id)
+  WITH CHECK (owner_id IS NULL OR (select auth.uid()) = owner_id);
 DROP POLICY IF EXISTS "campaigns_delete" ON public.campaigns;
-CREATE POLICY "campaigns_delete" ON public.campaigns FOR DELETE TO anon, authenticated USING (true);
+CREATE POLICY "campaigns_delete" ON public.campaigns FOR DELETE TO authenticated
+  USING (owner_id IS NULL OR (select auth.uid()) = owner_id);
 
 DROP POLICY IF EXISTS "characters_select" ON public.characters;
-CREATE POLICY "characters_select" ON public.characters FOR SELECT TO anon, authenticated USING (true);
+CREATE POLICY "characters_select" ON public.characters FOR SELECT TO authenticated
+  USING (
+    owner_id IS NULL
+    OR (select auth.uid()) = owner_id
+    OR EXISTS (
+      SELECT 1 FROM public.sessions s
+      WHERE s.campaign_id = public.characters.campaign_id AND s.is_active = true
+    )
+  );
 DROP POLICY IF EXISTS "characters_insert" ON public.characters;
-CREATE POLICY "characters_insert" ON public.characters FOR INSERT TO anon, authenticated WITH CHECK (true);
+CREATE POLICY "characters_insert" ON public.characters FOR INSERT TO authenticated
+  WITH CHECK (owner_id IS NULL OR (select auth.uid()) = owner_id);
 DROP POLICY IF EXISTS "characters_update" ON public.characters;
-CREATE POLICY "characters_update" ON public.characters FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
+CREATE POLICY "characters_update" ON public.characters FOR UPDATE TO authenticated
+  USING (
+    owner_id IS NULL
+    OR (select auth.uid()) = owner_id
+    OR EXISTS (
+      SELECT 1 FROM public.campaigns c
+      WHERE c.id = public.characters.campaign_id AND c.owner_id = (select auth.uid())
+    )
+  )
+  WITH CHECK (
+    owner_id IS NULL
+    OR (select auth.uid()) = owner_id
+    OR EXISTS (
+      SELECT 1 FROM public.campaigns c
+      WHERE c.id = public.characters.campaign_id AND c.owner_id = (select auth.uid())
+    )
+  );
 DROP POLICY IF EXISTS "characters_delete" ON public.characters;
-CREATE POLICY "characters_delete" ON public.characters FOR DELETE TO anon, authenticated USING (true);
+CREATE POLICY "characters_delete" ON public.characters FOR DELETE TO authenticated
+  USING (
+    owner_id IS NULL
+    OR (select auth.uid()) = owner_id
+    OR EXISTS (
+      SELECT 1 FROM public.campaigns c
+      WHERE c.id = public.characters.campaign_id AND c.owner_id = (select auth.uid())
+    )
+  );
 
 DROP POLICY IF EXISTS "monsters_select" ON public.monsters;
-CREATE POLICY "monsters_select" ON public.monsters FOR SELECT TO anon, authenticated USING (true);
+CREATE POLICY "monsters_select" ON public.monsters FOR SELECT TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.campaigns c
+      WHERE c.id = public.monsters.campaign_id
+        AND (c.owner_id IS NULL OR c.owner_id = (select auth.uid()))
+    )
+  );
 DROP POLICY IF EXISTS "monsters_insert" ON public.monsters;
-CREATE POLICY "monsters_insert" ON public.monsters FOR INSERT TO anon, authenticated WITH CHECK (true);
+CREATE POLICY "monsters_insert" ON public.monsters FOR INSERT TO authenticated
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.campaigns c
+      WHERE c.id = public.monsters.campaign_id
+        AND (c.owner_id IS NULL OR c.owner_id = (select auth.uid()))
+    )
+  );
 DROP POLICY IF EXISTS "monsters_update" ON public.monsters;
-CREATE POLICY "monsters_update" ON public.monsters FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
+CREATE POLICY "monsters_update" ON public.monsters FOR UPDATE TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.campaigns c
+      WHERE c.id = public.monsters.campaign_id
+        AND (c.owner_id IS NULL OR c.owner_id = (select auth.uid()))
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.campaigns c
+      WHERE c.id = public.monsters.campaign_id
+        AND (c.owner_id IS NULL OR c.owner_id = (select auth.uid()))
+    )
+  );
 DROP POLICY IF EXISTS "monsters_delete" ON public.monsters;
-CREATE POLICY "monsters_delete" ON public.monsters FOR DELETE TO anon, authenticated USING (true);
+CREATE POLICY "monsters_delete" ON public.monsters FOR DELETE TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.campaigns c
+      WHERE c.id = public.monsters.campaign_id
+        AND (c.owner_id IS NULL OR c.owner_id = (select auth.uid()))
+    )
+  );
 
 DROP POLICY IF EXISTS "maps_select" ON public.maps;
-CREATE POLICY "maps_select" ON public.maps FOR SELECT TO anon, authenticated USING (true);
+CREATE POLICY "maps_select" ON public.maps FOR SELECT TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.campaigns c
+      WHERE c.id = public.maps.campaign_id
+        AND (
+          c.owner_id IS NULL
+          OR c.owner_id = (select auth.uid())
+          OR EXISTS (
+            SELECT 1 FROM public.sessions s
+            WHERE s.campaign_id = c.id AND s.is_active = true
+          )
+        )
+    )
+  );
 DROP POLICY IF EXISTS "maps_insert" ON public.maps;
-CREATE POLICY "maps_insert" ON public.maps FOR INSERT TO anon, authenticated WITH CHECK (true);
+CREATE POLICY "maps_insert" ON public.maps FOR INSERT TO authenticated
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.campaigns c
+      WHERE c.id = public.maps.campaign_id
+        AND (
+          c.owner_id IS NULL
+          OR c.owner_id = (select auth.uid())
+          OR EXISTS (
+            SELECT 1 FROM public.sessions s
+            WHERE s.campaign_id = c.id AND s.is_active = true
+          )
+        )
+    )
+  );
 DROP POLICY IF EXISTS "maps_update" ON public.maps;
-CREATE POLICY "maps_update" ON public.maps FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
+CREATE POLICY "maps_update" ON public.maps FOR UPDATE TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.campaigns c
+      WHERE c.id = public.maps.campaign_id
+        AND (
+          c.owner_id IS NULL
+          OR c.owner_id = (select auth.uid())
+          OR EXISTS (
+            SELECT 1 FROM public.sessions s
+            WHERE s.campaign_id = c.id AND s.is_active = true
+          )
+        )
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.campaigns c
+      WHERE c.id = public.maps.campaign_id
+        AND (
+          c.owner_id IS NULL
+          OR c.owner_id = (select auth.uid())
+          OR EXISTS (
+            SELECT 1 FROM public.sessions s
+            WHERE s.campaign_id = c.id AND s.is_active = true
+          )
+        )
+    )
+  );
 DROP POLICY IF EXISTS "maps_delete" ON public.maps;
-CREATE POLICY "maps_delete" ON public.maps FOR DELETE TO anon, authenticated USING (true);
+CREATE POLICY "maps_delete" ON public.maps FOR DELETE TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.campaigns c
+      WHERE c.id = public.maps.campaign_id
+        AND (c.owner_id IS NULL OR c.owner_id = (select auth.uid()))
+    )
+  );
 
 DROP POLICY IF EXISTS "rulebooks_select" ON public.rulebooks;
-CREATE POLICY "rulebooks_select" ON public.rulebooks FOR SELECT TO anon, authenticated USING (true);
+CREATE POLICY "rulebooks_select" ON public.rulebooks FOR SELECT TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.campaigns c
+      WHERE c.id = public.rulebooks.campaign_id
+        AND (
+          c.owner_id IS NULL
+          OR c.owner_id = (select auth.uid())
+          OR EXISTS (
+            SELECT 1 FROM public.sessions s
+            WHERE s.campaign_id = c.id AND s.is_active = true
+          )
+        )
+    )
+  );
 DROP POLICY IF EXISTS "rulebooks_insert" ON public.rulebooks;
-CREATE POLICY "rulebooks_insert" ON public.rulebooks FOR INSERT TO anon, authenticated WITH CHECK (true);
+CREATE POLICY "rulebooks_insert" ON public.rulebooks FOR INSERT TO authenticated
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.campaigns c
+      WHERE c.id = public.rulebooks.campaign_id
+        AND (
+          c.owner_id IS NULL
+          OR c.owner_id = (select auth.uid())
+          OR EXISTS (
+            SELECT 1 FROM public.sessions s
+            WHERE s.campaign_id = c.id AND s.is_active = true
+          )
+        )
+    )
+  );
 DROP POLICY IF EXISTS "rulebooks_update" ON public.rulebooks;
-CREATE POLICY "rulebooks_update" ON public.rulebooks FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
+CREATE POLICY "rulebooks_update" ON public.rulebooks FOR UPDATE TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.campaigns c
+      WHERE c.id = public.rulebooks.campaign_id
+        AND (c.owner_id IS NULL OR c.owner_id = (select auth.uid()))
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.campaigns c
+      WHERE c.id = public.rulebooks.campaign_id
+        AND (c.owner_id IS NULL OR c.owner_id = (select auth.uid()))
+    )
+  );
 DROP POLICY IF EXISTS "rulebooks_delete" ON public.rulebooks;
-CREATE POLICY "rulebooks_delete" ON public.rulebooks FOR DELETE TO anon, authenticated USING (true);
+CREATE POLICY "rulebooks_delete" ON public.rulebooks FOR DELETE TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.campaigns c
+      WHERE c.id = public.rulebooks.campaign_id
+        AND (c.owner_id IS NULL OR c.owner_id = (select auth.uid()))
+    )
+  );
 
 -- -----------------------------------------------------------------------------
 -- 4. FUNÇÕES RPC SEGURAS (SECURITY DEFINER) PARA SESSÕES E AÇÕES DO MESTRE
@@ -277,14 +538,16 @@ BEGIN
     RAISE EXCEPTION 'campaign_id é obrigatório.';
   END IF;
 
-  INSERT INTO public.campaigns (id, name, system)
+  INSERT INTO public.campaigns (id, owner_id, name, system)
   VALUES (
     p_campaign_id,
+    auth.uid(),
     COALESCE(NULLIF(trim(p_campaign_name), ''), 'Nova Campanha'),
     COALESCE(NULLIF(trim(p_campaign_system), ''), 'D&D 5e')
   )
   ON CONFLICT (id) DO UPDATE
     SET name = COALESCE(NULLIF(trim(EXCLUDED.name), ''), public.campaigns.name),
+        owner_id = COALESCE(public.campaigns.owner_id, auth.uid()),
         updated_at = now()
   RETURNING name INTO v_campaign_name;
 
@@ -306,7 +569,8 @@ BEGIN
 END;
 $$;
 
-GRANT EXECUTE ON FUNCTION public.create_table_session(text, text, text) TO anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.create_table_session(text, text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.create_table_session(text, text, text) TO authenticated;
 
 -- 4.2 Entrar na sessão como Jogador (NUNCA retorna gm_token)
 CREATE OR REPLACE FUNCTION public.join_table_session(p_code text)
@@ -350,7 +614,8 @@ BEGIN
 END;
 $$;
 
-GRANT EXECUTE ON FUNCTION public.join_table_session(text) TO anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.join_table_session(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.join_table_session(text) TO authenticated;
 
 -- 4.3 Validar gm_token (guarda de rota do Escudo do Mestre)
 CREATE OR REPLACE FUNCTION public.validate_gm_token(
@@ -377,7 +642,8 @@ BEGIN
 END;
 $$;
 
-GRANT EXECUTE ON FUNCTION public.validate_gm_token(text, text) TO anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.validate_gm_token(text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.validate_gm_token(text, text) TO authenticated;
 
 -- 4.4 Encerrar sessão como Mestre
 CREATE OR REPLACE FUNCTION public.end_table_session(
@@ -406,7 +672,8 @@ BEGIN
 END;
 $$;
 
-GRANT EXECUTE ON FUNCTION public.end_table_session(text, text) TO anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.end_table_session(text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.end_table_session(text, text) TO authenticated;
 
 -- 4.5 Remover personagem da campanha como Mestre (retorna storage_paths para limpeza física)
 CREATE OR REPLACE FUNCTION public.remove_character_as_gm(
@@ -480,7 +747,8 @@ BEGIN
 END;
 $$;
 
-GRANT EXECUTE ON FUNCTION public.remove_character_as_gm(text, text, text) TO anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.remove_character_as_gm(text, text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.remove_character_as_gm(text, text, text) TO authenticated;
 
 -- 4.6 Excluir campanha completa e retornar storage_paths exclusivos para limpeza no Storage
 CREATE OR REPLACE FUNCTION public.delete_campaign_complete(
@@ -542,7 +810,8 @@ BEGIN
 END;
 $$;
 
-GRANT EXECUTE ON FUNCTION public.delete_campaign_complete(text, text) TO anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.delete_campaign_complete(text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.delete_campaign_complete(text, text) TO authenticated;
 
 -- -----------------------------------------------------------------------------
 -- 5. SUPABASE REALTIME PUBLICATION
@@ -590,7 +859,7 @@ ON CONFLICT (id) DO UPDATE
       file_size_limit = EXCLUDED.file_size_limit,
       allowed_mime_types = EXCLUDED.allowed_mime_types;
 
--- Políticas de Storage (upsert requer SELECT + INSERT + UPDATE; limpeza requer DELETE)
+-- Políticas de Storage: leitura pública para projeção /mesa; escrita/remoção apenas para usuários autenticados
 DROP POLICY IF EXISTS "mesaviva_files_select" ON storage.objects;
 CREATE POLICY "mesaviva_files_select"
   ON storage.objects FOR SELECT
@@ -600,18 +869,18 @@ CREATE POLICY "mesaviva_files_select"
 DROP POLICY IF EXISTS "mesaviva_files_insert" ON storage.objects;
 CREATE POLICY "mesaviva_files_insert"
   ON storage.objects FOR INSERT
-  TO anon, authenticated
+  TO authenticated
   WITH CHECK (bucket_id = 'mesaviva-files');
 
 DROP POLICY IF EXISTS "mesaviva_files_update" ON storage.objects;
 CREATE POLICY "mesaviva_files_update"
   ON storage.objects FOR UPDATE
-  TO anon, authenticated
+  TO authenticated
   USING (bucket_id = 'mesaviva-files')
   WITH CHECK (bucket_id = 'mesaviva-files');
 
 DROP POLICY IF EXISTS "mesaviva_files_delete" ON storage.objects;
 CREATE POLICY "mesaviva_files_delete"
   ON storage.objects FOR DELETE
-  TO anon, authenticated
+  TO authenticated
   USING (bucket_id = 'mesaviva-files');

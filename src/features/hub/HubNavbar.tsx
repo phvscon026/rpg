@@ -1,5 +1,8 @@
-import { useState } from 'react';
-import { Bell, ChevronDown, Hexagon, Mail, Menu, User, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Bell, ChevronDown, Hexagon, LogIn, LogOut, Mail, Menu, User, X } from 'lucide-react';
+import { useAuth } from '../../contexts/AuthContext';
+import { useSessionStore } from '../../stores/useSessionStore';
 
 export type HubView = 'inicio' | 'jogos' | 'personagens' | 'ferramentas';
 
@@ -26,7 +29,31 @@ export function HubNavbar({
   onOpenTableScreen,
   campaignCount,
 }: HubNavbarProps) {
+  const navigate = useNavigate();
+  const { user, displayName, isConfigured, signOut } = useAuth();
+  const clearActiveSession = useSessionStore((s) => s.clearActiveSession);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    function handleOutsideClick(e: MouseEvent) {
+      if (accountMenuRef.current && !accountMenuRef.current.contains(e.target as Node)) {
+        setAccountMenuOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [accountMenuOpen]);
+
+  async function handleSignOut() {
+    setAccountMenuOpen(false);
+    setMobileMenuOpen(false);
+    clearActiveSession();
+    await signOut();
+    navigate('/login', { replace: true });
+  }
 
   return (
     <header className="sticky top-0 z-30 bg-[#FFFFFF] border-b border-[#EAEAEA] text-[#111111]">
@@ -160,15 +187,72 @@ export function HubNavbar({
             <Mail className="w-4 h-4" />
           </button>
 
-          <button
-            type="button"
-            onClick={onOpenNewCharacter}
-            className="hidden md:inline-flex items-center gap-1.5 text-xs font-semibold text-[#333333] hover:text-[#111111] cursor-pointer"
-          >
-            <User className="w-4 h-4 text-[#555555]" />
-            <span>Mesa Local</span>
-            <ChevronDown className="w-3.5 h-3.5 text-[#767676]" />
-          </button>
+          <div ref={accountMenuRef} className="relative hidden md:block">
+            <button
+              type="button"
+              onClick={() => setAccountMenuOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#333333] hover:text-[#111111] cursor-pointer py-1 px-2 rounded-md hover:bg-[#F5F5F5] transition-colors"
+            >
+              <User className="w-4 h-4 text-[#555555]" />
+              <span className="max-w-[130px] truncate">
+                {user ? displayName : 'Mesa Local'}
+              </span>
+              <ChevronDown className="w-3.5 h-3.5 text-[#767676]" />
+            </button>
+
+            {accountMenuOpen && (
+              <div className="absolute right-0 mt-2 w-56 rounded-lg bg-[#FFFFFF] border border-[#EAEAEA] shadow-lg py-1.5 z-40">
+                {user ? (
+                  <>
+                    <div className="px-3 py-2 border-b border-[#EAEAEA]">
+                      <div className="text-xs font-bold text-[#111111] truncate">{displayName}</div>
+                      <div className="text-[11px] text-[#767676] truncate">{user.email}</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        onOpenNewCharacter();
+                      }}
+                      className="w-full text-left px-3 py-2 text-xs font-semibold text-[#333333] hover:bg-[#F5F5F5] cursor-pointer"
+                    >
+                      Novo Personagem 5e
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleSignOut()}
+                      className="w-full text-left px-3 py-2 text-xs font-semibold text-[#D93025] hover:bg-[#FDF2F2] inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>Sair da conta</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <div className="px-3 py-2 border-b border-[#EAEAEA]">
+                      <div className="text-xs font-bold text-[#111111]">Modo Offline</div>
+                      <div className="text-[11px] text-[#767676]">
+                        {isConfigured
+                          ? 'Entre para sincronizar na nuvem.'
+                          : 'Supabase não configurado.'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        navigate('/login');
+                      }}
+                      className="w-full text-left px-3 py-2 text-xs font-semibold text-[#9B0059] hover:bg-[#FDF5F9] inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <LogIn className="w-3.5 h-3.5" />
+                      <span>Entrar / Criar Conta</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
 
           <button
             type="button"
@@ -242,6 +326,30 @@ export function HubNavbar({
             >
               Tela da Mesa (/mesa)
             </button>
+          </div>
+          <div className="pt-2 border-t border-[#EAEAEA]">
+            {user ? (
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                className="w-full px-3 py-2 rounded-md border border-[#EAEAEA] text-[#D93025] hover:bg-[#FDF2F2] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Sair ({user.email})</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  navigate('/login');
+                }}
+                className="w-full px-3 py-2 rounded-md border border-[#EAEAEA] text-[#9B0059] hover:bg-[#FDF5F9] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Entrar / Criar Conta</span>
+              </button>
+            )}
           </div>
         </div>
       )}

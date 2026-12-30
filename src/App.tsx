@@ -1,8 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { ProtectedRoute } from './components/ProtectedRoute';
+import { AuthProvider } from './contexts/AuthContext';
 import { ensureSeedData } from './db/seed';
 import { validateGmToken } from './services/supabase/sessions';
 import { useSessionStore } from './stores/useSessionStore';
+import { AuthPage } from './features/auth/AuthPage';
 import { HomePage } from './features/home/HomePage';
 import { PlayerLayout } from './features/player/PlayerLayout';
 import { DmLayout } from './features/dm/DmLayout';
@@ -73,25 +76,68 @@ export function App() {
   }
 
   return (
-    <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<HomePage />} />
-        <Route path="/construtor" element={<CharacterBuilderPage />} />
-        <Route path="/personagens/:id" element={<Dnd5eSheetEditorPage />} />
-        <Route path="/jogador" element={<PlayerLayout />} />
-        <Route path="/sessao" element={<PlayerSessionPage />} />
-        <Route
-          path="/mestre"
-          element={
-            <RequireGmRoute>
-              <DmLayout />
-            </RequireGmRoute>
-          }
-        />
-        <Route path="/mesa" element={<TableScreenPage />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </BrowserRouter>
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          {/* Rotas públicas */}
+          <Route path="/login" element={<AuthPage />} />
+          <Route path="/mesa" element={<TableScreenPage />} />
+
+          {/* Rotas protegidas por Supabase Auth */}
+          <Route
+            path="/"
+            element={
+              <ProtectedRoute>
+                <HomePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/construtor"
+            element={
+              <ProtectedRoute>
+                <CharacterBuilderPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/personagens/:id"
+            element={
+              <ProtectedRoute>
+                <Dnd5eSheetEditorPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/jogador"
+            element={
+              <ProtectedRoute>
+                <PlayerLayout />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/sessao"
+            element={
+              <ProtectedRoute>
+                <PlayerSessionPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/mestre"
+            element={
+              <ProtectedRoute>
+                <RequireGmRoute>
+                  <DmLayout />
+                </RequireGmRoute>
+              </ProtectedRoute>
+            }
+          />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
   );
 }
 
