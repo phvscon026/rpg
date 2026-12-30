@@ -88,7 +88,45 @@ export interface Character {
   /** URL relativa do avatar no servidor local (/uploads/avatars/...), nunca Base64 */
   avatarUrl?: string;
   avatarColor: string;
+  /** Token personalizado gerado para o Mapa Tático (PNG em ./data/uploads/tokens/) */
+  tokenBlobId?: string;
+  tokenUrl?: string;
+  tokenSize?: 'tiny' | 'small' | 'medium' | 'large' | 'huge' | 'gargantuan';
   inspiration: number;
+
+  /** Campos oficiais D&D 5e — Página 1 (Cabeçalho, Personalidade, Notas) */
+  playerName?: string;
+  alignment?: string;
+  experiencePoints?: number;
+  attacksNotes?: string;
+  equipmentNotes?: string;
+  personalityTraits?: string;
+  ideals?: string;
+  bonds?: string;
+  flaws?: string;
+
+  /** Campos oficiais D&D 5e — Página 2 (História & Aparência) */
+  age?: string;
+  height?: string;
+  weight?: string;
+  eyes?: string;
+  skin?: string;
+  hair?: string;
+  portraitBlobId?: string;
+  portraitUrl?: string;
+  appearanceDescription?: string;
+  alliesAndOrganizations?: string;
+  organizationName?: string;
+  organizationSymbolBlobId?: string;
+  organizationSymbolUrl?: string;
+  backstory?: string;
+  additionalTraits?: string;
+  treasure?: string;
+
+  /** Campos oficiais D&D 5e — Página 3 (Conjuração) */
+  spellcastingClass?: string;
+  customSpellSaveDc?: number | null;
+  customSpellAttackBonus?: number | null;
 
   /** PDF de ficha vinculado (IndexedDB offline e/ou URL relativa no servidor local) */
   pdfSheetBlobId?: string;

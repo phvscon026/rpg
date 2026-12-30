@@ -1,3 +1,4 @@
+import { generateUUID } from '../../utils/uuid';
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { BookText, Check, Plus, Search, Trash2 } from 'lucide-react';
@@ -110,7 +111,7 @@ export function NotesView({ campaignId, characterId }: NotesViewProps) {
     const now = Date.now();
     const cat: NoteCategory = filterCategory === 'all' ? 'session' : filterCategory;
     const newNote: Note = {
-      id: `note-${crypto.randomUUID().slice(0, 8)}`,
+      id: `note-${generateUUID().slice(0, 8)}`,
       campaignId,
       ownerRole: 'player',
       characterId,

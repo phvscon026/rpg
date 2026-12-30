@@ -1,3 +1,4 @@
+import { generateUUID } from '../../utils/uuid';
 import { useState } from 'react';
 import { Plus, Sword, Trash2 } from 'lucide-react';
 import { Button, Input, Modal, TextArea } from '../../components/ui';
@@ -21,7 +22,7 @@ export function ActionsTab({ character, onPatch }: ActionsTabProps) {
     e.preventDefault();
     if (!name.trim()) return;
     const item: CharacterAttack = {
-      id: crypto.randomUUID(),
+      id: generateUUID(),
       name: name.trim(),
       attackBonus: attackBonus.trim() || '+0',
       damage: damage.trim() || '1d4',

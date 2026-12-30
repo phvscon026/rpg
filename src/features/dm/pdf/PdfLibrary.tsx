@@ -1,3 +1,4 @@
+import { generateUUID } from '../../../utils/uuid';
 import { useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { BookOpen, FileUp, Plus, Trash2, X } from 'lucide-react';
@@ -37,7 +38,7 @@ export function PdfLibrary({ campaignId }: PdfLibraryProps) {
         const blobId = await saveBlob(file);
         const title = file.name.replace(/\.pdf$/i, '');
         const book: PdfBook = {
-          id: `pdf-${crypto.randomUUID().slice(0, 8)}`,
+          id: `pdf-${generateUUID().slice(0, 8)}`,
           campaignId,
           title,
           fileName: file.name,

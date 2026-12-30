@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ensureSeedData } from './db/seed';
 import { useSessionStore } from './stores/useSessionStore';
@@ -6,6 +6,26 @@ import { HomePage } from './features/home/HomePage';
 import { PlayerLayout } from './features/player/PlayerLayout';
 import { DmLayout } from './features/dm/DmLayout';
 import { TableScreenPage } from './features/vtt/TableScreenPage';
+import { CharacterBuilderPage } from './features/builder/CharacterBuilderPage';
+import { Dnd5eSheetEditorPage } from './features/characters/Dnd5eSheetEditorPage';
+import { PlayerSessionPage } from './features/session/PlayerSessionPage';
+
+function RequireGmRoute({ children }: { children: ReactNode }) {
+  const { role, gmToken, setGuardNotice } = useSessionStore();
+  const isAuthorizedGm = role === 'gm' && Boolean(gmToken);
+
+  useEffect(() => {
+    if (!isAuthorizedGm) {
+      setGuardNotice('Acesso restrito ao Mestre da sessão');
+    }
+  }, [isAuthorizedGm, setGuardNotice]);
+
+  if (!isAuthorizedGm) {
+    return <Navigate to={role === 'player' ? '/sessao' : '/'} replace />;
+  }
+
+  return <>{children}</>;
+}
 
 export function App() {
   const [ready, setReady] = useState(false);
@@ -42,8 +62,18 @@ export function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<HomePage />} />
+        <Route path="/construtor" element={<CharacterBuilderPage />} />
+        <Route path="/personagens/:id" element={<Dnd5eSheetEditorPage />} />
         <Route path="/jogador" element={<PlayerLayout />} />
-        <Route path="/mestre" element={<DmLayout />} />
+        <Route path="/sessao" element={<PlayerSessionPage />} />
+        <Route
+          path="/mestre"
+          element={
+            <RequireGmRoute>
+              <DmLayout />
+            </RequireGmRoute>
+          }
+        />
         <Route path="/mesa" element={<TableScreenPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

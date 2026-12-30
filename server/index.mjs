@@ -6,6 +6,8 @@ import { Server } from 'socket.io';
 import { RoomManager } from './roomManager.mjs';
 import { createCampaignRouter } from './src/campaigns/campaignRoutes.ts';
 import { createCharacterRouter } from './src/characters/characterRoutes.ts';
+import { createMapRouter } from './src/maps/mapRoutes.ts';
+import { createSessionRouter, SessionRegistry } from './src/sessions/sessionRoutes.ts';
 
 const PORT = Number(process.env.MESAVIVA_PORT || 3001);
 const DISCONNECT_GRACE_MS = 5000;
@@ -24,6 +26,7 @@ const io = new Server(server, {
 });
 
 const rooms = new RoomManager();
+const sessions = new SessionRegistry();
 
 function emitRoomPlayers(room) {
   const players = rooms.listPlayers(room);
@@ -48,35 +51,10 @@ function emitPlayerLeft(room, removedPlayer) {
 }
 
 app.use('/uploads', express.static(path.resolve(process.cwd(), 'data', 'uploads')));
-app.use('/api/campaigns', createCampaignRouter(io, rooms));
+app.use('/api/sessions', createSessionRouter(io, rooms, sessions));
+app.use('/api/campaigns', createCampaignRouter(io, rooms, sessions));
 app.use('/api/characters', createCharacterRouter(io, rooms));
-
-// Endpoint para saída limpa via navigator.sendBeacon (fechamento de aba/navegador)
-app.post('/api/sessions/leave', (req, res) => {
-  let body = req.body;
-  if (typeof body === 'string') {
-    try {
-      body = JSON.parse(body);
-    } catch {
-      body = {};
-    }
-  }
-  const { roomCode, campaignId, characterId, socketId } = body ?? {};
-  const results = rooms.leavePlayerImmediate({ roomCode, campaignId, characterId, socketId });
-
-  for (const { room, removedPlayer } of results) {
-    if (socketId) {
-      io.sockets.sockets.get(socketId)?.leave(room.code);
-    }
-    if (removedPlayer) {
-      emitPlayerLeft(room, removedPlayer);
-    } else {
-      emitRoomPlayers(room);
-    }
-  }
-
-  res.json({ ok: true });
-});
+app.use('/api/maps', createMapRouter(io));
 
 function getLocalIpv4Addresses() {
   const nets = os.networkInterfaces();
@@ -188,6 +166,21 @@ io.on('connection', (socket) => {
     }
 
     ack?.({ ok: true });
+  });
+
+  socket.on('session:dice-roll', (payload = {}) => {
+    const rawCode = typeof payload?.roomCode === 'string' ? payload.roomCode.replace(/[^A-Z0-9]/gi, '').toUpperCase() : '';
+    if (!rawCode) return;
+    io.to(rawCode).emit('session:dice-rolled', {
+      roomCode: rawCode,
+      playerName: payload.playerName || 'Jogador',
+      formula: payload.formula || '1d20',
+      total: Number(payload.total) || 0,
+      rolls: Array.isArray(payload.rolls) ? payload.rolls : [],
+      isCrit: Boolean(payload.isCrit),
+      isFumble: Boolean(payload.isFumble),
+      timestamp: Date.now(),
+    });
   });
 
   socket.on('disconnect', () => {

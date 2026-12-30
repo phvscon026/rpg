@@ -1,3 +1,4 @@
+import { generateUUID } from '../../../utils/uuid';
 import { useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { motion } from 'framer-motion';
@@ -53,7 +54,7 @@ export function BestiaryPanel({ campaignId }: BestiaryPanelProps) {
   async function handleDuplicate(monster: Monster) {
     const copy: Monster = {
       ...monster,
-      id: `mon-${crypto.randomUUID().slice(0, 8)}`,
+      id: `mon-${generateUUID().slice(0, 8)}`,
       name: `${monster.name} (Cópia)`,
       updatedAt: Date.now(),
     };
@@ -77,7 +78,7 @@ export function BestiaryPanel({ campaignId }: BestiaryPanelProps) {
       for (const item of list) {
         if (!item.name) continue;
         const imported: Monster = {
-          id: `mon-${crypto.randomUUID().slice(0, 8)}`,
+          id: `mon-${generateUUID().slice(0, 8)}`,
           campaignId,
           name: item.name,
           size: item.size ?? 'Médio',

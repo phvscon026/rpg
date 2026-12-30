@@ -1,3 +1,4 @@
+import { generateUUID } from '../../utils/uuid';
 import { useState } from 'react';
 import { Minus, Plus, Star, Trash2 } from 'lucide-react';
 import { Badge, Button, Input, Modal, TextArea } from '../../components/ui';
@@ -20,7 +21,7 @@ export function TraitsTab({ character, onPatch }: TraitsTabProps) {
     if (!name.trim()) return;
     const maxNum = usesMax ? Math.max(0, parseInt(usesMax, 10) || 0) : undefined;
     const item: CharacterTrait = {
-      id: crypto.randomUUID(),
+      id: generateUUID(),
       name: name.trim(),
       source: source.trim() || 'Classe',
       description: description.trim(),

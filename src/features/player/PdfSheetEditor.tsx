@@ -1,3 +1,4 @@
+import { generateUUID } from '../../utils/uuid';
 import { useEffect, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -184,7 +185,7 @@ function PageEditOverlay({
     const yRatio = Math.max(0.01, Math.min(0.92, (e.clientY - rect.top) / rect.height));
 
     onAddAnnotation({
-      id: `ann-${crypto.randomUUID().slice(0, 8)}`,
+      id: `ann-${generateUUID().slice(0, 8)}`,
       page: ctx.pageNumber,
       kind: tool,
       xRatio,

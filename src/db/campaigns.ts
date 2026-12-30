@@ -1,5 +1,6 @@
 import { db } from './database';
 import { postTableMessage } from '../lib/broadcast';
+import { getSessionAuthHeaders } from '../stores/useSessionStore';
 import type { Campaign } from '../types';
 
 export async function syncCampaignToServer(campaign: Campaign): Promise<void> {
@@ -62,6 +63,7 @@ export async function deleteCampaignComplete(campaignId: string): Promise<{
     try {
       const res = await fetch(`/api/campaigns/${encodeURIComponent(campaignId)}`, {
         method: 'DELETE',
+        headers: getSessionAuthHeaders(),
       });
       if (!res.ok && res.status !== 404) {
         const body = (await res.json().catch(() => null)) as { error?: string } | null;

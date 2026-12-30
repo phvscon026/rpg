@@ -1,3 +1,4 @@
+import { generateUUID } from '../../../utils/uuid';
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Bookmark, Plus, Trash2 } from 'lucide-react';
@@ -29,7 +30,7 @@ export function BookmarkPanel({
     e.preventDefault();
     const trimmed = label.trim() || `Página ${currentPage}`;
     const item: PdfBookmark = {
-      id: `bm-${crypto.randomUUID().slice(0, 8)}`,
+      id: `bm-${generateUUID().slice(0, 8)}`,
       bookId,
       campaignId,
       label: trimmed,

@@ -5,6 +5,7 @@ import { useBlobUrl } from '../../lib/useBlobUrl';
 import type { MapToken, TokenSize } from '../../types';
 
 const SIZE_MULTIPLIER: Record<TokenSize, number> = {
+  tiny: 0.62,
   small: 0.78,
   medium: 0.94,
   large: 1.9,
@@ -12,21 +13,42 @@ const SIZE_MULTIPLIER: Record<TokenSize, number> = {
   gargantuan: 3.85,
 };
 
+function snapCoordinate(
+  val: number,
+  gridSize: number,
+  offset: number,
+  size: TokenSize,
+): number {
+  const cell = Math.max(16, gridSize);
+  // Tokens de tamanho par (2x2, 4x4) encaixam na interseção; ímpares (1x1, 3x3) no centro da célula
+  const evenCells = size === 'large' || size === 'gargantuan';
+  if (evenCells) {
+    return Math.round((val - offset) / cell) * cell + offset;
+  }
+  return Math.floor((val - offset) / cell) * cell + cell / 2 + offset;
+}
+
 interface SingleTokenProps {
   token: MapToken;
   gridSize: number;
+  gridOffsetX: number;
+  gridOffsetY: number;
+  snapToGrid: boolean;
   scale: number;
   selected: boolean;
   isActiveTurn: boolean;
   interactive: boolean;
   isPlayerView: boolean;
   onSelect: (id: string) => void;
-  onMove: (id: string, x: number, y: number) => void;
+  onMove: (id: string, x: number, y: number, commit?: boolean) => void;
 }
 
 function SingleToken({
   token,
   gridSize,
+  gridOffsetX,
+  gridOffsetY,
+  snapToGrid,
   scale,
   selected,
   isActiveTurn,
@@ -35,12 +57,15 @@ function SingleToken({
   onSelect,
   onMove,
 }: SingleTokenProps) {
-  const avatarUrl = useBlobUrl(token.avatarBlobId);
+  const blobUrl = useBlobUrl(token.avatarBlobId);
+  const avatarUrl = blobUrl || token.imageUrl || null;
   const dragRef = useRef<{
     startClientX: number;
     startClientY: number;
     origX: number;
     origY: number;
+    lastX: number;
+    lastY: number;
   } | null>(null);
 
   if (isPlayerView && token.hidden) return null;
@@ -50,7 +75,7 @@ function SingleToken({
   return (
     <div
       onPointerDown={(e) => {
-        if (!interactive) return;
+        if (!interactive || e.button !== 0) return;
         e.stopPropagation();
         e.currentTarget.setPointerCapture(e.pointerId);
         onSelect(token.id);
@@ -59,6 +84,8 @@ function SingleToken({
           startClientY: e.clientY,
           origX: token.x,
           origY: token.y,
+          lastX: token.x,
+          lastY: token.y,
         };
       }}
       onPointerMove={(e) => {
@@ -66,16 +93,22 @@ function SingleToken({
         e.stopPropagation();
         const dx = (e.clientX - dragRef.current.startClientX) / scale;
         const dy = (e.clientY - dragRef.current.startClientY) / scale;
-        onMove(
-          token.id,
-          Math.round(dragRef.current.origX + dx),
-          Math.round(dragRef.current.origY + dy),
-        );
+        let nextX = Math.round(dragRef.current.origX + dx);
+        let nextY = Math.round(dragRef.current.origY + dy);
+        if (snapToGrid && !e.shiftKey) {
+          nextX = Math.round(snapCoordinate(nextX, gridSize, gridOffsetX, token.size));
+          nextY = Math.round(snapCoordinate(nextY, gridSize, gridOffsetY, token.size));
+        }
+        dragRef.current.lastX = nextX;
+        dragRef.current.lastY = nextY;
+        onMove(token.id, nextX, nextY, false);
       }}
       onPointerUp={(e) => {
         if (!dragRef.current) return;
         e.stopPropagation();
+        const { lastX, lastY } = dragRef.current;
         dragRef.current = null;
+        onMove(token.id, lastX, lastY, true);
       }}
       style={{
         left: token.x,
@@ -148,6 +181,9 @@ function SingleToken({
 interface TokenLayerProps {
   tokens: MapToken[];
   gridSize: number;
+  gridOffsetX?: number;
+  gridOffsetY?: number;
+  snapToGrid?: boolean;
   scale: number;
   selectedTokenId: string | null;
   activeTurnSourceId?: string | null;
@@ -155,12 +191,15 @@ interface TokenLayerProps {
   interactive: boolean;
   isPlayerView?: boolean;
   onSelectToken: (id: string | null) => void;
-  onMoveToken: (id: string, x: number, y: number) => void;
+  onMoveToken: (id: string, x: number, y: number, commit?: boolean) => void;
 }
 
 export function TokenLayer({
   tokens,
   gridSize,
+  gridOffsetX = 0,
+  gridOffsetY = 0,
+  snapToGrid = false,
   scale,
   selectedTokenId,
   activeTurnSourceId,
@@ -192,6 +231,9 @@ export function TokenLayer({
           <SingleToken
             token={token}
             gridSize={gridSize}
+            gridOffsetX={gridOffsetX}
+            gridOffsetY={gridOffsetY}
+            snapToGrid={snapToGrid}
             scale={scale}
             selected={token.id === selectedTokenId}
             isActiveTurn={isTokenActiveTurn(token)}

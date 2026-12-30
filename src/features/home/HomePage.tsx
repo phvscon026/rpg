@@ -1,36 +1,38 @@
+import { generateUUID } from '../../utils/uuid';
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { AnimatePresence, motion } from 'framer-motion';
-import {
-  Shield,
-  Sword,
-  HardDriveDownload,
-  Plus,
-  Wifi,
-  WifiOff,
-  Monitor,
-  BookOpen,
-  Users,
-  Sparkles,
-  Trash2,
-  CheckCircle2,
-  AlertTriangle,
-  FolderPlus,
-  UserMinus,
-  X,
-} from 'lucide-react';
+import { AlertTriangle, CheckCircle2, UserMinus, X } from 'lucide-react';
 import { db } from '../../db/database';
 import { deleteCampaignComplete, syncCampaignToServer } from '../../db/campaigns';
+import { deleteCharactersBatchComplete, saveCharacterPdfSheet } from '../../db/characters';
+import { pushCharacterToServer } from '../../lib/bidirectionalSync';
 import { useSessionStore } from '../../stores/useSessionStore';
-import { Badge, Button, Card, Input, Modal, MODAL_PANEL_VARIANTS } from '../../components/ui';
+import { Button, Input, Modal, MODAL_PANEL_VARIANTS } from '../../components/ui';
 import { BackupModal } from './BackupModal';
 import { DeleteCampaignModal } from './DeleteCampaignModal';
-import type { Campaign } from '../../types';
+import { HubNavbar, type HubView } from '../hub/HubNavbar';
+import { WelcomeView } from '../hub/WelcomeView';
+import { MyGamesView } from '../hub/MyGamesView';
+import { CharactersHubView } from '../hub/CharactersHubView';
+import {
+  ImportPdfCharacterModal,
+  type PdfCharacterCreationPayload,
+} from '../hub/ImportPdfCharacterModal';
+import { DeleteCharactersBatchModal } from '../hub/DeleteCharactersBatchModal';
+import { TokenCreatorModal } from '../characters/TokenCreatorModal';
+import { SessionRoleModal } from '../session/SessionRoleModal';
+import { InteractiveTacticalMap } from '../vtt/InteractiveTacticalMap';
+import { createBlankCharacter } from '../player/useCharacterSync';
+import type { Campaign, Character } from '../../types';
 
 export function HomePage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const {
+    role,
+    gmToken,
     activeCampaignId,
     setActiveCampaignId,
     setActiveCharacterId,
@@ -38,26 +40,45 @@ export function HomePage() {
     setRoom,
     kickedNotice,
     setKickedNotice,
+    guardNotice,
+    setGuardNotice,
   } = useSessionStore();
 
+  const isGm = role === 'gm' && Boolean(gmToken);
+
+  const rawView = searchParams.get('view');
+  const activeView: HubView =
+    rawView === 'jogos' || rawView === 'personagens' || rawView === 'ferramentas'
+      ? rawView
+      : 'inicio';
+
   const campaigns = useLiveQuery(() => db.campaigns.orderBy('updatedAt').reverse().toArray(), []);
+  const allCharacters = useLiveQuery(() => db.characters.orderBy('updatedAt').reverse().toArray(), []);
+
   const activeCampaign =
     campaigns?.find((c) => c.id === activeCampaignId) ?? campaigns?.[0] ?? null;
 
-  const stats = useLiveQuery(async () => {
-    if (!activeCampaign) return null;
+  const [deleteTarget, setDeleteTarget] = useState<Campaign | null>(null);
+  const [tokenTarget, setTokenTarget] = useState<Character | null>(null);
+  const [pdfImportOpen, setPdfImportOpen] = useState(false);
+  const [deleteCharactersTarget, setDeleteCharactersTarget] = useState<Character[]>([]);
+  const [sessionModalOpen, setSessionModalOpen] = useState(false);
+  const [sessionModalMode, setSessionModalMode] = useState<'choose' | 'gm' | 'player'>('choose');
+
+  const deleteStats = useLiveQuery(async () => {
+    const target = deleteTarget ?? activeCampaign;
+    if (!target) return null;
     const [characters, monsters, maps, books] = await Promise.all([
-      db.characters.where('campaignId').equals(activeCampaign.id).count(),
-      db.monsters.where('campaignId').equals(activeCampaign.id).count(),
-      db.maps.where('campaignId').equals(activeCampaign.id).count(),
-      db.pdfBooks.where('campaignId').equals(activeCampaign.id).count(),
+      db.characters.where('campaignId').equals(target.id).count(),
+      db.monsters.where('campaignId').equals(target.id).count(),
+      db.maps.where('campaignId').equals(target.id).count(),
+      db.pdfBooks.where('campaignId').equals(target.id).count(),
     ]);
     return { characters, monsters, maps, books };
-  }, [activeCampaign?.id]);
+  }, [deleteTarget?.id, activeCampaign?.id]);
 
   const [backupOpen, setBackupOpen] = useState(false);
   const [newCampaignOpen, setNewCampaignOpen] = useState(false);
-  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [joinRoomOpen, setJoinRoomOpen] = useState(false);
   const [campaignName, setCampaignName] = useState('');
   const [campaignSystem, setCampaignSystem] = useState('D&D 5e');
@@ -81,6 +102,11 @@ export function HomePage() {
     }
   }, [campaigns, activeCampaignId, setActiveCampaignId]);
 
+  function setView(view: HubView) {
+    if (view === 'inicio') setSearchParams({});
+    else setSearchParams({ view });
+  }
+
   function showToast(type: 'success' | 'error', message: string) {
     setToast({ type, message });
     window.setTimeout(() => {
@@ -93,7 +119,7 @@ export function HomePage() {
     const trimmed = campaignName.trim();
     if (!trimmed) return;
     const now = Date.now();
-    const id = `camp-${crypto.randomUUID().slice(0, 8)}`;
+    const id = `camp-${generateUUID().slice(0, 8)}`;
     const created: Campaign = {
       id,
       name: trimmed,
@@ -107,6 +133,7 @@ export function HomePage() {
     setActiveCampaignId(id);
     setCampaignName('');
     setNewCampaignOpen(false);
+    setView('jogos');
     showToast('success', `Campanha "${created.name}" criada.`);
   }
 
@@ -118,19 +145,39 @@ export function HomePage() {
     } else {
       setActiveCampaignId(null);
     }
+    setDeleteTarget(null);
     showToast('success', `Campanha "${target.name}" excluída permanentemente.`);
   }
 
-  function enterAsDm() {
-    if (!activeCampaign) return;
-    setActiveCampaignId(activeCampaign.id);
-    setRole('dm');
-    navigate('/mestre');
+  // Exibe toast de aviso quando bloqueado pela guarda de rota /mestre
+  useEffect(() => {
+    if (!guardNotice) return;
+    showToast('error', guardNotice);
+    setGuardNotice(null);
+  }, [guardNotice, setGuardNotice]);
+
+  function openSessionModal(mode: 'choose' | 'gm' | 'player' = 'choose') {
+    setSessionModalMode(mode);
+    setSessionModalOpen(true);
   }
 
-  function enterAsPlayerOffline() {
-    if (!activeCampaign) return;
-    setActiveCampaignId(activeCampaign.id);
+  function enterAsDm(camp?: Campaign | null) {
+    if (isGm && camp && camp.id === activeCampaignId) {
+      navigate('/mestre');
+      return;
+    }
+    if (camp) setActiveCampaignId(camp.id);
+    openSessionModal('gm');
+  }
+
+  function enterAsPlayerOffline(camp?: Campaign | null, char?: Character | null) {
+    const targetCampId = char?.campaignId ?? camp?.id ?? activeCampaign?.id;
+    if (!targetCampId) {
+      setNewCampaignOpen(true);
+      return;
+    }
+    setActiveCampaignId(targetCampId);
+    if (char) setActiveCharacterId(char.id);
     setRole('player');
     setRoom(null, false);
     navigate('/jogador');
@@ -147,52 +194,88 @@ export function HomePage() {
     navigate(`/jogador?sala=${encodeURIComponent(code)}`);
   }
 
-  const hasCampaigns = (campaigns?.length ?? 0) > 0;
-  const isLoadingCampaigns = campaigns === undefined;
+  function openBuilder(system?: string) {
+    const qs = system ? `?sistema=${encodeURIComponent(system)}` : '';
+    navigate(`/construtor${qs}`);
+  }
+
+  async function ensureActiveCampaignId(): Promise<string> {
+    if (activeCampaign) return activeCampaign.id;
+    const now = Date.now();
+    const id = `camp-${generateUUID().slice(0, 8)}`;
+    const created: Campaign = {
+      id,
+      name: 'Campanha Principal',
+      system: 'D&D 5e',
+      createdAt: now,
+      updatedAt: now,
+    };
+    await db.campaigns.add(created);
+    setActiveCampaignId(id);
+    return id;
+  }
+
+  async function handleCreateDigitalDnd5e() {
+    const campId = await ensureActiveCampaignId();
+    const created = createBlankCharacter(campId, 'Novo Aventureiro');
+    await db.characters.add(created);
+    setActiveCharacterId(created.id);
+    navigate(`/personagens/${created.id}`);
+  }
+
+  async function handleCreateFromPdfImport(payload: PdfCharacterCreationPayload) {
+    const campId = await ensureActiveCampaignId();
+    const base = createBlankCharacter(campId, payload.patch.name || 'Personagem PDF');
+    let created: Character = {
+      ...base,
+      ...payload.patch,
+      id: base.id,
+      campaignId: campId,
+      updatedAt: Date.now(),
+    };
+    await db.characters.add(created);
+
+    if (payload.keepPdfAttached) {
+      created = await saveCharacterPdfSheet(created, payload.file, payload.file.name);
+    }
+
+    // Sincroniza silenciosamente com o servidor local quando online (sem bloquear modo offline)
+    await pushCharacterToServer(campId, created).catch(() => {});
+
+    setActiveCharacterId(created.id);
+    showToast('success', `Ficha editável "${created.name}" criada com sucesso.`);
+    navigate(`/personagens/${created.id}`);
+  }
+
+  async function handleConfirmDeleteCharacters(targets: Character[]) {
+    const { deletedIds } = await deleteCharactersBatchComplete(targets);
+    if (deletedIds.includes(useSessionStore.getState().activeCharacterId ?? '')) {
+      setActiveCharacterId(null);
+    }
+    setDeleteCharactersTarget([]);
+    showToast(
+      'success',
+      deletedIds.length === 1
+        ? `Ficha "${targets[0].name}" apagada.`
+        : `${deletedIds.length} fichas apagadas permanentemente.`,
+    );
+  }
 
   return (
-    <div className="min-h-screen flex flex-col bg-canvas text-ink">
-      {/* Header */}
-      <header className="border-b border-subtle bg-surface sticky top-0 z-20">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-md bg-brass-soft border border-brass flex items-center justify-center text-brass">
-              <Sparkles className="w-4 h-4" />
-            </div>
-            <div>
-              <h1 className="text-lg font-bold text-ink leading-none font-editorial">
-                MesaViva
-              </h1>
-              <p className="text-[11px] text-ink-secondary mt-0.5">
-                Grimório Tático para RPG Presencial
-              </p>
-            </div>
-          </div>
+    <div className="min-h-screen flex flex-col bg-[#FFFFFF] text-[#111111]">
+      <HubNavbar
+        activeView={activeView}
+        isGm={isGm}
+        onSelectView={setView}
+        onOpenDm={() => enterAsDm(activeCampaign)}
+        onOpenSessionRole={() => openSessionModal('choose')}
+        onOpenNewCharacter={() => openBuilder()}
+        onOpenBackup={() => setBackupOpen(true)}
+        onOpenTableScreen={() => navigate('/mesa')}
+        campaignCount={campaigns?.length ?? 0}
+      />
 
-          <div className="flex items-center gap-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              icon={<Monitor className="w-4 h-4" />}
-              onClick={() => navigate('/mesa')}
-              title="Abrir modo Tela da Mesa (TV / Monitor)"
-            >
-              <span className="hidden sm:inline">Tela da Mesa</span>
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={<HardDriveDownload className="w-4 h-4" />}
-              onClick={() => setBackupOpen(true)}
-            >
-              Backup
-            </Button>
-          </div>
-        </div>
-      </header>
-
-      {/* Main Content */}
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-8">
+      <main className="flex-1">
         {/* Aviso quando removido da campanha pelo Mestre */}
         <AnimatePresence>
           {kickedNotice && (
@@ -202,249 +285,103 @@ export function HomePage() {
               initial="initial"
               animate="animate"
               exit="exit"
-              className="p-4 rounded-lg bg-crimson-soft border border-crimson flex items-start justify-between gap-3"
+              className="max-w-[1120px] mx-auto px-4 sm:px-8 pt-6"
             >
-              <div className="flex items-start gap-3">
-                <div className="w-9 h-9 rounded-md bg-surface border border-crimson text-[#E88A87] flex items-center justify-center shrink-0">
-                  <UserMinus className="w-4 h-4" />
+              <div className="p-4 rounded-lg bg-[#FDF2F2] border border-[#D93025] flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="w-9 h-9 rounded-md bg-[#FFFFFF] border border-[#D93025]/40 text-[#D93025] flex items-center justify-center shrink-0">
+                    <UserMinus className="w-4 h-4" />
+                  </div>
+                  <div className="space-y-0.5">
+                    <h3 className="text-sm font-bold text-[#111111]">Removido da Campanha</h3>
+                    <p className="text-xs text-[#9B1C1C] leading-relaxed">{kickedNotice}</p>
+                  </div>
                 </div>
-                <div className="space-y-0.5">
-                  <h3 className="text-sm font-bold text-ink">Removido da Campanha</h3>
-                  <p className="text-xs text-[#E88A87] leading-relaxed">{kickedNotice}</p>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setKickedNotice(null)}
+                  aria-label="Fechar aviso"
+                  className="p-1.5 rounded-md text-[#9B1C1C] hover:bg-[#FFFFFF] cursor-pointer transition-colors shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setKickedNotice(null)}
-                aria-label="Fechar aviso"
-                className="p-1.5 rounded-md text-[#E88A87] hover:bg-surface/60 cursor-pointer transition-colors shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
             </motion.div>
           )}
         </AnimatePresence>
 
-        {/* Hero */}
-        <section className="text-center max-w-2xl mx-auto space-y-3">
-          <Badge variant="gold">Dados físicos na mesa • Zero papéis espalhados</Badge>
-          <h2 className="text-3xl sm:text-4xl font-bold text-ink font-editorial">
-            Como você vai jogar hoje?
-          </h2>
-          <p className="text-sm sm:text-base text-ink-secondary leading-relaxed">
-            Abra o Escudo do Mestre no notebook ou sua Ficha Interativa no celular. Tudo salvo
-            localmente no seu dispositivo com sincronização pela rede Wi-Fi.
-          </p>
-        </section>
-
-        {/* Barra CAMPANHA ATIVA */}
-        <Card className="p-4 sm:p-5 border-l-[3px] border-l-brass">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1.5 min-w-0">
-              <span className="text-[11px] font-bold uppercase tracking-widest text-brass">
-                Campanha Ativa
-              </span>
-
-              {isLoadingCampaigns ? (
-                <h3 className="text-lg font-semibold text-ink-secondary">Carregando...</h3>
-              ) : !activeCampaign ? (
-                <div className="space-y-1">
-                  <h3 className="text-lg font-bold text-ink font-editorial">
-                    Nenhuma campanha ativa
-                  </h3>
-                  <p className="text-xs text-ink-secondary">
-                    Crie uma nova campanha ou importe um backup .json para começar.
-                  </p>
-                </div>
-              ) : (
-                <>
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    {campaigns && campaigns.length > 1 ? (
-                      <select
-                        value={activeCampaign.id}
-                        onChange={(e) => setActiveCampaignId(e.target.value)}
-                        className="h-9 rounded-md bg-inset border border-strong px-3 text-sm font-bold text-ink focus:outline-none focus:border-brass"
-                      >
-                        {campaigns.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name} ({c.system})
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <h3 className="text-xl font-bold text-ink font-editorial">
-                        {activeCampaign.name}
-                      </h3>
-                    )}
-                    <Badge variant="neutral">{activeCampaign.system}</Badge>
-                  </div>
-
-                  {stats && (
-                    <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-ink-secondary pt-1 tabular-stat">
-                      <span className="inline-flex items-center gap-1.5">
-                        <Users className="w-3.5 h-3.5 text-brass" />
-                        {stats.characters} {stats.characters === 1 ? 'ficha' : 'fichas'}
-                      </span>
-                      <span>
-                        {stats.monsters} {stats.monsters === 1 ? 'monstro' : 'monstros'}
-                      </span>
-                      <span>
-                        {stats.maps} {stats.maps === 1 ? 'mapa' : 'mapas'}
-                      </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <BookOpen className="w-3.5 h-3.5 text-brass" />
-                        {stats.books} {stats.books === 1 ? 'livro PDF' : 'livros PDF'}
-                      </span>
-                    </div>
-                  )}
-                </>
+        {activeView === 'inicio' ? (
+          <WelcomeView
+            onGoToGames={() => setView('jogos')}
+            onGoToBuilder={() => setView('personagens')}
+          />
+        ) : activeView === 'jogos' ? (
+          <MyGamesView
+            campaigns={campaigns ?? []}
+            activeCampaignId={activeCampaign?.id ?? null}
+            onSelectCampaign={(id) => setActiveCampaignId(id)}
+            onCreateCampaign={() => openSessionModal('choose')}
+            onJoinRoom={() => openSessionModal('player')}
+            onOpenBackup={() => setBackupOpen(true)}
+            onOpenDm={(camp) => enterAsDm(camp)}
+            onOpenPlayerOffline={(camp) => enterAsPlayerOffline(camp)}
+            onOpenTableScreen={() => navigate('/mesa')}
+            onDeleteCampaign={(camp) => setDeleteTarget(camp)}
+          />
+        ) : activeView === 'ferramentas' ? (
+          <section className="max-w-[1440px] mx-auto px-4 sm:px-6 py-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h1 className="text-[24px] sm:text-[28px] font-extrabold tracking-[-0.02em] text-[#111111]">
+                  Ferramentas — Mapa Tático Interativo
+                </h1>
+                <p className="text-xs text-[#767676]">
+                  Edite tokens, grade, régua, névoa de guerra e marcações aqui ou clique em{' '}
+                  <strong className="text-[#111111]">Expandir</strong> para tela cheia.
+                </p>
+              </div>
+              {activeCampaign && (
+                <span className="px-3 py-1 rounded-md bg-[#FDF5F9] border border-[#EEDCE6] text-xs font-bold text-[#9B0059]">
+                  Campanha: {activeCampaign.name}
+                </span>
               )}
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                disabled={!activeCampaign}
-                onClick={() => setDeleteModalOpen(true)}
-                title="Excluir campanha ativa"
-                aria-label="Excluir campanha ativa"
-                className="h-8 w-8 rounded-md border border-strong bg-inset text-ink-secondary hover:text-[#E88A87] hover:bg-crimson-soft hover:border-crimson disabled:opacity-40 disabled:pointer-events-none flex items-center justify-center transition-colors cursor-pointer"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-
-              <Button
-                variant={hasCampaigns ? 'secondary' : 'primary'}
-                size="sm"
-                icon={<Plus className="w-4 h-4" />}
-                onClick={() => setNewCampaignOpen(true)}
-              >
-                Nova Campanha
-              </Button>
-            </div>
-          </div>
-        </Card>
-
-        {/* Estado Vazio quando 0 campanhas existem */}
-        {!isLoadingCampaigns && !hasCampaigns ? (
-          <Card className="p-8 sm:p-12 text-center border-dashed border-strong space-y-4">
-            <div className="w-12 h-12 rounded-lg bg-brass-soft border border-brass text-brass flex items-center justify-center mx-auto">
-              <FolderPlus className="w-6 h-6" />
-            </div>
-            <div className="max-w-md mx-auto space-y-1.5">
-              <h3 className="text-xl font-bold text-ink font-editorial">
-                Sua mesa está pronta para uma nova aventura
-              </h3>
-              <p className="text-sm text-ink-secondary">
-                Você ainda não possui campanhas cadastradas. Crie sua primeira campanha para abrir o
-                Escudo do Mestre ou a Ficha de Jogador, ou restaure um backup.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-              <Button
-                variant="primary"
-                size="lg"
-                icon={<Plus className="w-4 h-4" />}
-                onClick={() => setNewCampaignOpen(true)}
-              >
-                Nova Campanha
-              </Button>
-              <Button
-                variant="secondary"
-                size="lg"
-                icon={<HardDriveDownload className="w-4 h-4" />}
-                onClick={() => setBackupOpen(true)}
-              >
-                Importar Backup
-              </Button>
-            </div>
-          </Card>
-        ) : (
-          /* Cards de Escolha de Perfil */
-          <section className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {/* Sou Mestre */}
-            <Card className="p-6 flex flex-col justify-between gap-6 border-strong hover:border-brass transition-colors">
-              <div className="space-y-4">
-                <div className="w-11 h-11 rounded-md bg-brass-soft border border-brass flex items-center justify-center text-brass">
-                  <Shield className="w-5 h-5" />
-                </div>
-                <div className="space-y-1.5">
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-xl font-bold text-ink font-editorial">Sou Mestre</h3>
-                    <Badge variant="gold">PC / Tablet</Badge>
-                  </div>
-                  <p className="text-sm text-ink-secondary leading-relaxed">
-                    Abra o Escudo do Mestre Digital com biblioteca de PDFs em abas, bestiário
-                    simultâneo, rastreador de iniciativa, mapa tático e projeção para TV.
-                  </p>
-                </div>
-                <ul className="text-xs text-ink-secondary space-y-1.5 pt-2 border-t border-subtle">
-                  <li>• Leitor de PDF offline com marcadores rápidos</li>
-                  <li>• Bestiário + iniciativa com instâncias automáticas</li>
-                  <li>• Mapa tático compartilhável em tela cheia (/mesa)</li>
-                </ul>
+            {activeCampaign ? (
+              <div className="rounded-lg bg-[#11100E] p-3">
+                <InteractiveTacticalMap campaignId={activeCampaign.id} />
               </div>
-
-              <Button
-                variant="primary"
-                size="lg"
-                fullWidth
-                disabled={!activeCampaign}
-                icon={<Shield className="w-4 h-4" />}
-                onClick={enterAsDm}
-              >
-                Abrir Escudo do Mestre
-              </Button>
-            </Card>
-
-            {/* Sou Jogador */}
-            <Card className="p-6 flex flex-col justify-between gap-6 border-strong hover:border-mineral transition-colors">
-              <div className="space-y-4">
-                <div className="w-11 h-11 rounded-md bg-mineral-soft border border-mineral flex items-center justify-center text-[#8FB7D4]">
-                  <Sword className="w-5 h-5" />
-                </div>
-                <div className="space-y-1.5">
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-xl font-bold text-ink font-editorial">Sou Jogador</h3>
-                    <Badge variant="info">Mobile-First</Badge>
-                  </div>
-                  <p className="text-sm text-ink-secondary leading-relaxed">
-                    Acesse sua ficha D&D 5e interativa com botões táteis para PV, magias, perícias,
-                    inventário, condições e caderno de anotações organizado por categoria.
-                  </p>
-                </div>
-                <ul className="text-xs text-ink-secondary space-y-1.5 pt-2 border-t border-subtle">
-                  <li>• Controle rápido de dano, cura, descanso e slots</li>
-                  <li>• Caderno de sessão, NPCs e missões com busca</li>
-                  <li>• Sincroniza PV e condições com o Mestre via Wi-Fi</li>
-                </ul>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <Button
-                  variant="secondary"
-                  size="lg"
-                  icon={<Wifi className="w-4 h-4 text-brass" />}
-                  onClick={() => setJoinRoomOpen(true)}
-                >
-                  Entrar na Mesa
-                </Button>
-                <Button
-                  variant="primary"
-                  size="lg"
-                  disabled={!activeCampaign}
-                  icon={<WifiOff className="w-4 h-4" />}
-                  onClick={enterAsPlayerOffline}
-                >
-                  Modo Offline
+            ) : (
+              <div className="p-10 rounded-lg border border-dashed border-[#D8D8D8] text-center space-y-3">
+                <p className="text-sm font-bold text-[#111111]">Nenhuma campanha ativa</p>
+                <p className="text-xs text-[#767676]">
+                  Crie uma campanha primeiro para usar o Mapa Tático Interativo.
+                </p>
+                <Button variant="primary" onClick={() => setNewCampaignOpen(true)}>
+                  Criar Novo Jogo
                 </Button>
               </div>
-            </Card>
+            )}
           </section>
+        ) : (
+          <CharactersHubView
+            characters={allCharacters ?? []}
+            onCreateDigitalDnd5e={() => void handleCreateDigitalDnd5e()}
+            onOpenPdfImportModal={() => setPdfImportOpen(true)}
+            onOpenCharacterEditor={(ch) => {
+              setActiveCampaignId(ch.campaignId);
+              setActiveCharacterId(ch.id);
+              navigate(`/personagens/${ch.id}`);
+            }}
+            onOpenCharacterTableMode={(ch) => enterAsPlayerOffline(null, ch)}
+            onOpenTokenCreator={(ch) => setTokenTarget(ch)}
+            onRequestDeleteCharacters={(targets) => setDeleteCharactersTarget(targets)}
+            onCreateGame={() => openSessionModal('choose')}
+          />
         )}
       </main>
 
-      {/* Toast animado */}
+      {/* Toast */}
       <AnimatePresence>
         {toast && (
           <motion.div
@@ -455,8 +392,8 @@ export function HomePage() {
             exit="exit"
             className={`fixed bottom-5 right-5 z-50 flex items-center gap-2.5 px-4 py-3 rounded-lg border text-sm font-medium ${
               toast.type === 'success'
-                ? 'bg-verdigris-soft border-verdigris text-[#82C9A0]'
-                : 'bg-crimson-soft border-crimson text-[#E88A87]'
+                ? 'bg-[#16251D] border-[#2E9E5B] text-[#82C9A0]'
+                : 'bg-[#2B1716] border-[#B83E3A] text-[#E88A87]'
             }`}
           >
             {toast.type === 'success' ? (
@@ -482,18 +419,50 @@ export function HomePage() {
       />
 
       <DeleteCampaignModal
-        open={deleteModalOpen}
-        onClose={() => setDeleteModalOpen(false)}
-        campaign={activeCampaign}
-        stats={stats ?? null}
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        campaign={deleteTarget}
+        stats={deleteStats ?? null}
         onConfirmDelete={handleConfirmDeleteCampaign}
+      />
+
+      <TokenCreatorModal
+        open={Boolean(tokenTarget)}
+        onClose={() => setTokenTarget(null)}
+        character={tokenTarget}
+        onSaved={(updated) =>
+          showToast('success', `Token de "${updated.name}" salvo e integrado ao mapa.`)
+        }
+      />
+
+      <ImportPdfCharacterModal
+        open={pdfImportOpen}
+        onClose={() => setPdfImportOpen(false)}
+        onConfirmCreate={handleCreateFromPdfImport}
+      />
+
+      <DeleteCharactersBatchModal
+        open={deleteCharactersTarget.length > 0}
+        onClose={() => setDeleteCharactersTarget([])}
+        targets={deleteCharactersTarget}
+        onConfirmDelete={handleConfirmDeleteCharacters}
+      />
+
+      <SessionRoleModal
+        open={sessionModalOpen}
+        onClose={() => setSessionModalOpen(false)}
+        campaigns={campaigns ?? []}
+        defaultCampaignId={activeCampaign?.id ?? null}
+        initialMode={sessionModalMode}
+        onEnteredGm={() => navigate('/mestre')}
+        onEnteredPlayer={() => navigate('/sessao')}
       />
 
       <Modal
         open={newCampaignOpen}
         onClose={() => setNewCampaignOpen(false)}
-        title="Nova Campanha"
-        subtitle="Crie uma campanha separada no seu IndexedDB local."
+        title="Criar Novo Jogo"
+        subtitle="Crie uma nova campanha local pronta para o Escudo do Mestre e celulares no Wi-Fi."
         size="sm"
       >
         <form onSubmit={handleCreateCampaign} className="space-y-4">
@@ -525,29 +494,29 @@ export function HomePage() {
       <Modal
         open={joinRoomOpen}
         onClose={() => setJoinRoomOpen(false)}
-        title="Entrar na Mesa (Wi-Fi Local)"
-        subtitle="Digite o código da sala exibido na tela do Mestre ou escaneie o QR Code."
+        title="Encontrar um Jogo (Wi-Fi Local)"
+        subtitle="Digite o código da sala exibido no QR Code do Mestre para entrar na mesa."
         size="sm"
       >
         <form onSubmit={handleJoinRoom} className="space-y-4">
           <Input
             label="Código da Sala"
-            placeholder="Ex: VALEN-42"
+            placeholder="Ex: K7M2P9"
             value={roomCodeInput}
             onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
             required
             autoFocus
           />
           <p className="text-xs text-ink-secondary">
-            Suas alterações de PV, nome, avatar e condições serão sincronizadas automaticamente com
-            o painel do Mestre na mesma rede Wi-Fi.
+            Suas alterações de PV, nome, avatar, inspiração e perícias serão sincronizadas
+            automaticamente com o painel do Mestre na mesma rede Wi-Fi.
           </p>
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="ghost" onClick={() => setJoinRoomOpen(false)}>
               Cancelar
             </Button>
             <Button type="submit" variant="primary">
-              Continuar
+              Entrar na Sessão
             </Button>
           </div>
         </form>

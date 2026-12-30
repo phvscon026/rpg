@@ -1,3 +1,4 @@
+import { generateUUID } from '../../../utils/uuid';
 import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Button, Input, Modal, TextArea } from '../../../components/ui';
@@ -47,7 +48,7 @@ export function MonsterFormModal({
   const [tokenColor, setTokenColor] = useState('#ef4444');
   const [traits, setTraits] = useState<MonsterAction[]>([]);
   const [actions, setActions] = useState<MonsterAction[]>([
-    { id: crypto.randomUUID(), name: 'Ataque', description: '+4 para atingir, 1d6+2 de dano.' },
+    { id: generateUUID(), name: 'Ataque', description: '+4 para atingir, 1d6+2 de dano.' },
   ]);
 
   useEffect(() => {
@@ -91,7 +92,7 @@ export function MonsterFormModal({
       setTraits([]);
       setActions([
         {
-          id: crypto.randomUUID(),
+          id: generateUUID(),
           name: 'Ataque Corpo-a-Corpo',
           description: '+4 para atingir, alcance 1,5 m. Dano: 5 (1d6 + 2) cortante.',
         },
@@ -103,7 +104,7 @@ export function MonsterFormModal({
     e.preventDefault();
     if (!name.trim()) return;
     const monster: Monster = {
-      id: editingMonster?.id ?? `mon-${crypto.randomUUID().slice(0, 8)}`,
+      id: editingMonster?.id ?? `mon-${generateUUID().slice(0, 8)}`,
       campaignId,
       name: name.trim(),
       size,
@@ -265,7 +266,7 @@ export function MonsterFormModal({
               size="sm"
               icon={<Plus className="w-3.5 h-3.5" />}
               onClick={() =>
-                setTraits((prev) => [...prev, { id: crypto.randomUUID(), name: '', description: '' }])
+                setTraits((prev) => [...prev, { id: generateUUID(), name: '', description: '' }])
               }
             >
               Adicionar
@@ -310,7 +311,7 @@ export function MonsterFormModal({
               size="sm"
               icon={<Plus className="w-3.5 h-3.5" />}
               onClick={() =>
-                setActions((prev) => [...prev, { id: crypto.randomUUID(), name: '', description: '' }])
+                setActions((prev) => [...prev, { id: generateUUID(), name: '', description: '' }])
               }
             >
               Adicionar

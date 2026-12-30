@@ -1,3 +1,4 @@
+import { generateUUID } from '../utils/uuid';
 import Dexie, { type Table } from 'dexie';
 import type {
   Campaign,
@@ -41,7 +42,7 @@ export class MesaVivaDB extends Dexie {
 export const db = new MesaVivaDB();
 
 export async function saveBlob(blob: Blob, id?: string): Promise<string> {
-  const blobId = id ?? crypto.randomUUID();
+  const blobId = id ?? generateUUID();
   await db.blobs.put({
     id: blobId,
     mimeType: blob.type || 'application/octet-stream',

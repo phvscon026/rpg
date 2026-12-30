@@ -11,6 +11,7 @@ import {
   listServerCharactersByCampaign,
   upsertServerCharacter,
 } from '../characters/characterStore.ts';
+import { rejectIfPlayerRole, type SessionRegistry } from '../sessions/sessionRoutes.ts';
 
 export interface RoomManagerLike {
   findRoomsByCampaign?: (campaignId: string) => Array<{ code: string; campaignId: string | null }>;
@@ -29,6 +30,7 @@ export interface RoomManagerLike {
 export function createCampaignRouter(
   io?: SocketIOServer,
   rooms?: RoomManagerLike,
+  sessions?: SessionRegistry,
 ): Router {
   const router = Router();
 
@@ -131,7 +133,7 @@ export function createCampaignRouter(
     }
   });
 
-  // Remoção completa de jogador e personagem da campanha (ação do Mestre)
+  // Remoção completa de jogador e personagem da campanha (ação exclusiva do Mestre)
   router.delete('/:campaignId/characters/:characterId', async (req: Request, res: Response) => {
     const campaignId = String(req.params.campaignId ?? '').trim();
     const characterId = String(req.params.characterId ?? '').trim();
@@ -139,6 +141,7 @@ export function createCampaignRouter(
       res.status(400).json({ ok: false, error: 'IDs de campanha e personagem são obrigatórios.' });
       return;
     }
+    if (rejectIfPlayerRole(req, res, sessions, campaignId)) return;
 
     try {
       // 1. Remove personagem do disco e limpa avatar/PDF exclusivos em ./data/uploads/
@@ -212,6 +215,7 @@ export function createCampaignRouter(
       res.status(400).json({ ok: false, error: 'ID da campanha inválido.' });
       return;
     }
+    if (rejectIfPlayerRole(req, res, sessions, id)) return;
 
     try {
       const result = await deleteServerCampaign(id);

@@ -1,3 +1,4 @@
+import { generateUUID } from '../utils/uuid';
 import { create } from 'zustand';
 import { db } from '../db/database';
 import { postTableMessage } from '../lib/broadcast';
@@ -74,7 +75,7 @@ export const useCombatStore = create<CombatStoreState>((set, get) => ({
         const initMod = getAbilityModifier(ch.abilities.dex) + (ch.initiativeBonus ?? 0);
         const rolled = Math.floor(Math.random() * 20) + 1 + initMod;
         nextCombatants.push({
-          id: `cmb-${crypto.randomUUID().slice(0, 8)}`,
+          id: `cmb-${generateUUID().slice(0, 8)}`,
           kind: 'player',
           sourceId: ch.id,
           name: ch.name,
@@ -112,7 +113,7 @@ export const useCombatStore = create<CombatStoreState>((set, get) => ({
       const num = existingCount + i;
       const rolled = Math.floor(Math.random() * 20) + 1 + dexMod;
       additions.push({
-        id: `cmb-${crypto.randomUUID().slice(0, 8)}`,
+        id: `cmb-${generateUUID().slice(0, 8)}`,
         kind: 'monster',
         sourceId: monster.id,
         name: safeCount === 1 && existingCount === 0 ? monster.name : `${monster.name} #${num}`,

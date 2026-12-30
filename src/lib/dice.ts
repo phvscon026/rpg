@@ -1,3 +1,4 @@
+import { generateUUID } from '../utils/uuid';
 export type DieSides = 4 | 6 | 8 | 10 | 12 | 20 | 100;
 
 export interface DiceRollResult {
@@ -23,7 +24,7 @@ export function rollDice(sides: DieSides, count = 1, modifier = 0): DiceRollResu
   const total = sum + modifier;
   const modText = modifier === 0 ? '' : modifier > 0 ? ` + ${modifier}` : ` - ${Math.abs(modifier)}`;
   return {
-    id: crypto.randomUUID(),
+    id: generateUUID(),
     formula: `${safeCount}d${sides}${modText}`,
     sides,
     count: safeCount,

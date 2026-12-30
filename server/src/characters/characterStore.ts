@@ -22,8 +22,36 @@ export const ServerCharacterRecordSchema = z.object({
   background: z.string().optional(),
   avatarColor: z.string().optional(),
   avatarUrl: z.string().optional().default(''),
+  tokenUrl: z.string().optional().default(''),
+  tokenSize: z.enum(['tiny', 'small', 'medium', 'large', 'huge', 'gargantuan']).optional(),
   pdfSheetUrl: z.string().optional().default(''),
   pdfSheetFileName: z.string().optional().default(''),
+  playerName: z.string().optional(),
+  alignment: z.string().optional(),
+  experiencePoints: z.number().int().min(0).optional(),
+  attacksNotes: z.string().optional(),
+  equipmentNotes: z.string().optional(),
+  personalityTraits: z.string().optional(),
+  ideals: z.string().optional(),
+  bonds: z.string().optional(),
+  flaws: z.string().optional(),
+  age: z.string().optional(),
+  height: z.string().optional(),
+  weight: z.string().optional(),
+  eyes: z.string().optional(),
+  skin: z.string().optional(),
+  hair: z.string().optional(),
+  portraitUrl: z.string().optional().default(''),
+  appearanceDescription: z.string().optional(),
+  alliesAndOrganizations: z.string().optional(),
+  organizationName: z.string().optional(),
+  organizationSymbolUrl: z.string().optional().default(''),
+  backstory: z.string().optional(),
+  additionalTraits: z.string().optional(),
+  treasure: z.string().optional(),
+  spellcastingClass: z.string().optional(),
+  customSpellSaveDc: z.number().int().min(0).max(99).nullable().optional(),
+  customSpellAttackBonus: z.number().int().min(-99).max(99).nullable().optional(),
   inspiration: InspirationSchema.optional(),
   abilities: z.record(z.string(), z.number().int().min(1).max(30)).optional(),
   customProficiencyBonus: z.number().int().min(-99).max(99).nullable().optional(),
@@ -65,6 +93,9 @@ const DATA_DIR = path.resolve(process.cwd(), 'data');
 const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
 export const SHEETS_UPLOADS_DIR = path.join(UPLOADS_DIR, 'sheets');
 export const AVATARS_UPLOADS_DIR = path.join(UPLOADS_DIR, 'avatars');
+export const TOKENS_UPLOADS_DIR = path.join(UPLOADS_DIR, 'tokens');
+export const PORTRAITS_UPLOADS_DIR = path.join(UPLOADS_DIR, 'portraits');
+export const SYMBOLS_UPLOADS_DIR = path.join(UPLOADS_DIR, 'symbols');
 const CHARACTERS_PATH = path.join(DATA_DIR, 'characters.json');
 
 async function writeJsonAtomic<T>(filePath: string, data: T): Promise<void> {
@@ -135,6 +166,11 @@ export async function upsertServerCharacter(
     campaignId: input.campaignId ?? existing?.campaignId ?? '',
     name: input.name ?? existing?.name ?? 'Personagem',
     avatarUrl: sanitizeRelativeUrl(input.avatarUrl ?? existing?.avatarUrl),
+    tokenUrl: sanitizeRelativeUrl(input.tokenUrl ?? existing?.tokenUrl),
+    portraitUrl: sanitizeRelativeUrl(input.portraitUrl ?? existing?.portraitUrl),
+    organizationSymbolUrl: sanitizeRelativeUrl(
+      input.organizationSymbolUrl ?? existing?.organizationSymbolUrl,
+    ),
     pdfSheetUrl: sanitizeRelativeUrl(input.pdfSheetUrl ?? existing?.pdfSheetUrl),
     pdfSheetFileName: input.pdfSheetFileName ?? existing?.pdfSheetFileName ?? '',
     inspiration: input.inspiration !== undefined ? input.inspiration : existing?.inspiration,
@@ -179,6 +215,9 @@ async function isFileReferencedElsewhere(
   for (const ch of characters) {
     if (ignoreCharacterId && ch.id === ignoreCharacterId) continue;
     if (resolveUploadAbsPath(ch.avatarUrl) === absPath) return true;
+    if (resolveUploadAbsPath(ch.tokenUrl) === absPath) return true;
+    if (resolveUploadAbsPath(ch.portraitUrl) === absPath) return true;
+    if (resolveUploadAbsPath(ch.organizationSymbolUrl) === absPath) return true;
     if (resolveUploadAbsPath(ch.pdfSheetUrl) === absPath) return true;
   }
 
@@ -228,6 +267,9 @@ export async function deleteServerCharacter(characterId: string): Promise<{
 
   const candidates = [
     resolveUploadAbsPath(target.avatarUrl),
+    resolveUploadAbsPath(target.tokenUrl),
+    resolveUploadAbsPath(target.portraitUrl),
+    resolveUploadAbsPath(target.organizationSymbolUrl),
     resolveUploadAbsPath(target.pdfSheetUrl),
   ].filter((p): p is string => Boolean(p));
 

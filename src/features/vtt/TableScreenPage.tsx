@@ -16,7 +16,8 @@ export function TableScreenPage() {
   const [scale, setScale] = useState(1);
   const [campaignDeletedNotice, setCampaignDeletedNotice] = useState(false);
 
-  const mapImageUrl = useBlobUrl(map?.imageBlobId);
+  const blobImageUrl = useBlobUrl(map?.imageBlobId);
+  const mapImageUrl = blobImageUrl || map?.imageUrl || null;
 
   useEffect(() => {
     let mounted = true;
@@ -108,14 +109,34 @@ export function TableScreenPage() {
       });
     }
 
+    function handleSocketMapUpdated(payload?: {
+      map?: TacticalMapData;
+      showInitiativeBar?: boolean;
+    }) {
+      if (!payload?.map) return;
+      setCampaignDeletedNotice(false);
+      setMap((prev) => ({
+        ...(prev ?? payload.map!),
+        ...payload.map!,
+        imageBlobId: prev?.id === payload.map!.id ? prev.imageBlobId : payload.map!.imageBlobId,
+        fogMaskBlobId:
+          prev?.id === payload.map!.id ? prev.fogMaskBlobId : payload.map!.fogMaskBlobId,
+      }));
+      if (payload.showInitiativeBar !== undefined) {
+        setShowInitiative(payload.showInitiativeBar);
+      }
+    }
+
     socket.on('campaign:deleted', handleSocketCampaignDeleted);
     socket.on('campaign:character-removed', handleSocketCharacterRemoved);
+    socket.on('map:updated', handleSocketMapUpdated);
 
     return () => {
       mounted = false;
       ch?.close();
       socket.off('campaign:deleted', handleSocketCampaignDeleted);
       socket.off('campaign:character-removed', handleSocketCharacterRemoved);
+      socket.off('map:updated', handleSocketMapUpdated);
     };
   }, []);
 
@@ -229,6 +250,8 @@ export function TableScreenPage() {
                   id={`tv-grid-${map.id}`}
                   width={map.gridSize}
                   height={map.gridSize}
+                  x={map.gridOffsetX ?? 0}
+                  y={map.gridOffsetY ?? 0}
                   patternUnits="userSpaceOnUse"
                 >
                   <path
@@ -240,6 +263,63 @@ export function TableScreenPage() {
                 </pattern>
               </defs>
               <rect width="100%" height="100%" fill={`url(#tv-grid-${map.id})`} />
+            </svg>
+          )}
+
+          {/* Marcações Táticas (Desenho / Área de Magia / Linhas) */}
+          {(map.drawings?.length ?? 0) > 0 && (
+            <svg className="absolute inset-0 w-full h-full z-15 pointer-events-none">
+              {(map.drawings ?? []).map((st) => {
+                if (st.kind === 'freehand' && st.points.length > 1) {
+                  const d = st.points
+                    .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x} ${pt.y}`)
+                    .join(' ');
+                  return (
+                    <path
+                      key={st.id}
+                      d={d}
+                      fill="none"
+                      stroke={st.color}
+                      strokeWidth={st.strokeWidth}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  );
+                }
+                if (st.kind === 'line' && st.points.length >= 2) {
+                  return (
+                    <line
+                      key={st.id}
+                      x1={st.points[0].x}
+                      y1={st.points[0].y}
+                      x2={st.points[1].x}
+                      y2={st.points[1].y}
+                      stroke={st.color}
+                      strokeWidth={st.strokeWidth}
+                      strokeLinecap="round"
+                    />
+                  );
+                }
+                if (st.kind === 'circle' && st.points.length >= 2) {
+                  const r = Math.hypot(
+                    st.points[1].x - st.points[0].x,
+                    st.points[1].y - st.points[0].y,
+                  );
+                  return (
+                    <circle
+                      key={st.id}
+                      cx={st.points[0].x}
+                      cy={st.points[0].y}
+                      r={r}
+                      fill={st.color}
+                      fillOpacity={0.18}
+                      stroke={st.color}
+                      strokeWidth={st.strokeWidth}
+                    />
+                  );
+                }
+                return null;
+              })}
             </svg>
           )}
 

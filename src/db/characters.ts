@@ -5,6 +5,7 @@ import {
   removeCharacterSyncMeta,
   updateCharacterSyncMeta,
 } from '../lib/characterSyncMeta';
+import { getSessionAuthHeaders } from '../stores/useSessionStore';
 import { useCombatStore } from '../stores/useCombatStore';
 import type { Character } from '../types';
 
@@ -128,17 +129,18 @@ export async function purgeCharacterLocally(
   const existing = await db.characters.get(characterId);
 
   const blobsToDelete: string[] = [];
-  if (
-    existing?.avatarBlobId &&
-    !(await isBlobReferencedByOthers(existing.avatarBlobId, characterId))
-  ) {
-    blobsToDelete.push(existing.avatarBlobId);
-  }
-  if (
-    existing?.pdfSheetBlobId &&
-    !(await isBlobReferencedByOthers(existing.pdfSheetBlobId, characterId))
-  ) {
-    blobsToDelete.push(existing.pdfSheetBlobId);
+  const candidateBlobIds = [
+    existing?.avatarBlobId,
+    existing?.tokenBlobId,
+    existing?.portraitBlobId,
+    existing?.organizationSymbolBlobId,
+    existing?.pdfSheetBlobId,
+  ].filter((id): id is string => Boolean(id));
+
+  for (const blobId of new Set(candidateBlobIds)) {
+    if (!(await isBlobReferencedByOthers(blobId, characterId))) {
+      blobsToDelete.push(blobId);
+    }
   }
 
   await db.transaction('rw', [db.characters, db.notes, db.blobs, db.maps], async () => {
@@ -219,7 +221,7 @@ export async function removePlayerFromCampaignComplete(
   try {
     const res = await fetch(
       `/api/campaigns/${encodeURIComponent(campaignId)}/characters/${encodeURIComponent(characterId)}`,
-      { method: 'DELETE' },
+      { method: 'DELETE', headers: getSessionAuthHeaders() },
     );
     if (!res.ok && res.status !== 404) {
       const body = (await res.json().catch(() => null)) as { error?: string } | null;
@@ -241,4 +243,36 @@ export async function removePlayerFromCampaignComplete(
 
   await purgeCharacterLocally(campaignId, characterId);
   return { deletedFiles, kickedSockets };
+}
+
+/**
+ * Exclui 1 ou várias fichas (Online via /api/characters/batch-delete + Offline IndexedDB/localStorage).
+ */
+export async function deleteCharactersBatchComplete(targets: Character[]): Promise<{
+  deletedIds: string[];
+}> {
+  if (targets.length === 0) return { deletedIds: [] };
+  const ids = targets.map((c) => c.id);
+
+  try {
+    const res = await fetch('/api/characters/batch-delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids }),
+    });
+    if (!res.ok && res.status !== 404) {
+      const body = (await res.json().catch(() => null)) as { error?: string } | null;
+      throw new Error(body?.error || `Erro ao excluir fichas no servidor (HTTP ${res.status}).`);
+    }
+  } catch (err) {
+    if (!(err instanceof TypeError)) {
+      throw err;
+    }
+  }
+
+  for (const ch of targets) {
+    await purgeCharacterLocally(ch.campaignId, ch.id);
+  }
+
+  return { deletedIds: ids };
 }

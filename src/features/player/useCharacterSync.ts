@@ -1,3 +1,4 @@
+import { generateUUID } from '../../utils/uuid';
 import { db } from '../../db/database';
 import { pushCharacterToServer } from '../../lib/bidirectionalSync';
 import { markCharacterPendingSync } from '../../lib/characterSyncMeta';
@@ -127,7 +128,7 @@ export async function saveCharacterExplicit(
 export function createBlankCharacter(campaignId: string, name: string): Character {
   const now = Date.now();
   return {
-    id: `char-${crypto.randomUUID().slice(0, 8)}`,
+    id: `char-${generateUUID().slice(0, 8)}`,
     campaignId,
     name,
     race: 'Humano',
@@ -157,7 +158,7 @@ export function createBlankCharacter(campaignId: string, name: string): Characte
     conditions: [],
     attacks: [
       {
-        id: crypto.randomUUID(),
+        id: generateUUID(),
         name: 'Espada Longa',
         attackBonus: '+4',
         damage: '1d8 + 2',

@@ -1,3 +1,4 @@
+import { generateUUID } from '../../utils/uuid';
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Flame, Plus, Sparkles, Trash2 } from 'lucide-react';
@@ -64,7 +65,7 @@ export function SpellsTab({ character, onPatch }: SpellsTabProps) {
     e.preventDefault();
     if (!name.trim()) return;
     const item: CharacterSpell = {
-      id: crypto.randomUUID(),
+      id: generateUUID(),
       name: name.trim(),
       level,
       castingTime: castingTime.trim() || undefined,

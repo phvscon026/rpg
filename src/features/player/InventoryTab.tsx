@@ -1,3 +1,4 @@
+import { generateUUID } from '../../utils/uuid';
 import { useState } from 'react';
 import { Backpack, Coins, Minus, Plus, Trash2 } from 'lucide-react';
 import { Button, Input, Modal } from '../../components/ui';
@@ -60,7 +61,7 @@ export function InventoryTab({ character, onPatch }: InventoryTabProps) {
     e.preventDefault();
     if (!name.trim()) return;
     const item: InventoryItem = {
-      id: crypto.randomUUID(),
+      id: generateUUID(),
       name: name.trim(),
       quantity: Math.max(1, quantity),
       weight: weight ? parseFloat(weight) || undefined : undefined,

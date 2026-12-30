@@ -6,10 +6,13 @@ import {
   AlertTriangle,
   ArrowLeft,
   BookOpen,
+  Check,
   CheckCircle2,
+  Copy,
   Heart,
   Map as MapIcon,
   Monitor,
+  Power,
   QrCode,
   Shield,
   Sparkles,
@@ -55,7 +58,16 @@ async function dataUrlToBlob(dataUrl: string): Promise<Blob | null> {
 
 export function DmLayout() {
   const navigate = useNavigate();
-  const { activeCampaignId, roomCode, connected, setRoom } = useSessionStore();
+  const {
+    activeCampaignId,
+    roomCode,
+    formattedCode,
+    gmToken,
+    connected,
+    setRoom,
+    clearActiveSession,
+  } = useSessionStore();
+  const [copiedCode, setCopiedCode] = useState(false);
   const syncCharacterIntoCombat = useCombatStore((s) => s.syncCharacterIntoCombat);
   const pullPlayers = useCombatStore((s) => s.pullPlayers);
 
@@ -91,7 +103,7 @@ export function DmLayout() {
   useEffect(() => {
     if (!campaign) return;
     const socket = getSocket();
-    const savedCode = localStorage.getItem('mesaviva:dmRoomCode') || undefined;
+    const savedCode = roomCode || localStorage.getItem('mesaviva:dmRoomCode') || undefined;
 
     function attachRoom() {
       if (!campaign) return;
@@ -191,8 +203,10 @@ export function DmLayout() {
             ? {
                 ...t,
                 label: merged.name.split(' ')[0],
+                size: merged.tokenSize ?? t.size,
                 borderColor: merged.avatarColor,
-                avatarBlobId: merged.avatarBlobId,
+                avatarBlobId: merged.tokenBlobId ?? merged.avatarBlobId,
+                imageUrl: merged.tokenUrl ?? merged.avatarUrl ?? t.imageUrl,
                 conditions: merged.conditions,
               }
             : t,
@@ -261,6 +275,31 @@ export function DmLayout() {
       prev.filter((p) => (p.characterId || p.character?.id) !== target.id),
     );
     showToast('success', `"${target.name}" foi removido da campanha.`);
+  }
+
+  async function handleCopyRoomCode() {
+    const codeText = formattedCode || roomCode;
+    if (!codeText) return;
+    try {
+      await navigator.clipboard.writeText(codeText);
+      setCopiedCode(true);
+      showToast('success', `Código ${codeText} copiado.`);
+      window.setTimeout(() => setCopiedCode(false), 1800);
+    } catch {}
+  }
+
+  async function handleEndSession() {
+    if (roomCode && gmToken) {
+      await fetch(`/api/sessions/${encodeURIComponent(roomCode)}/end`, {
+        method: 'POST',
+        headers: {
+          'x-gm-token': gmToken,
+          'x-session-role': 'gm',
+        },
+      }).catch(() => {});
+    }
+    clearActiveSession();
+    navigate('/', { replace: true });
   }
 
   function openTableScreen() {
@@ -337,6 +376,22 @@ export function DmLayout() {
 
           {/* Ações Rápidas */}
           <div className="flex items-center gap-2">
+            {(formattedCode || roomCode) && (
+              <button
+                type="button"
+                onClick={() => void handleCopyRoomCode()}
+                title="Copiar Código da Mesa para os jogadores"
+                className="h-8 px-2.5 rounded-md bg-brass-soft border border-brass text-brass text-xs font-mono font-bold inline-flex items-center gap-1.5 cursor-pointer hover:bg-brass hover:text-canvas transition-colors"
+              >
+                <span>{formattedCode || roomCode}</span>
+                {copiedCode ? (
+                  <Check className="w-3.5 h-3.5" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+              </button>
+            )}
+
             <Button
               variant="secondary"
               size="sm"
@@ -344,7 +399,7 @@ export function DmLayout() {
               onClick={openTableScreen}
               title="Abrir Mapa em Tela Cheia para TV / segundo monitor"
             >
-              <span className="hidden md:inline">Projetar Mapa</span>
+              <span className="hidden xl:inline">Projetar Mapa</span>
             </Button>
 
             <Button
@@ -354,15 +409,23 @@ export function DmLayout() {
               onClick={() => setRoomModalOpen(true)}
               title="Conectar jogadores via QR Code (Wi-Fi local)"
             >
-              <span className="hidden sm:inline tabular-stat">
-                {roomCode ? `Sala ${roomCode}` : 'Conectar Wi-Fi'}
-              </span>
+              <span className="hidden lg:inline">QR Code</span>
               {onlinePlayers.length > 0 && (
                 <span className="ml-1 px-1.5 py-0.5 rounded bg-black/20 text-[10px] font-bold tabular-stat">
                   {onlinePlayers.length}
                 </span>
               )}
             </Button>
+
+            <button
+              type="button"
+              onClick={() => void handleEndSession()}
+              title="Encerrar sessão, invalidar código e desconectar jogadores"
+              className="h-8 px-2.5 rounded-md border border-strong bg-inset text-ink-secondary hover:text-[#E88A87] hover:bg-crimson-soft hover:border-crimson text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Power className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">Encerrar</span>
+            </button>
           </div>
         </div>
       </header>
