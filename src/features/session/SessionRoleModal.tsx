@@ -1,4 +1,6 @@
 import { generateUUID } from '../../utils/uuid';
+import { formatSupabaseError } from '../../services/supabase/client';
+import { createTableSession, joinTableSession } from '../../services/supabase/sessions';
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
@@ -95,46 +97,29 @@ export function SessionRoleModal({
         return;
       }
 
-      const res = await fetch('/api/sessions/create', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          campaignId: targetCamp.id,
-          campaignName: targetCamp.name,
-        }),
-      });
-
-      const data = (await res.json().catch(() => null)) as {
-        ok?: boolean;
-        sessionId?: string;
-        code?: string;
-        formattedCode?: string;
-        campaignId?: string;
-        campaignName?: string;
-        gmToken?: string;
-        error?: string;
-      } | null;
-
-      if (!res.ok || !data?.ok || !data.code || !data.gmToken) {
-        throw new Error(data?.error || 'Não foi possível criar a sessão no servidor local.');
-      }
-
-      setGmSession({
-        sessionId: data.sessionId || `sess-${Date.now()}`,
-        code: data.code,
-        formattedCode: data.formattedCode || data.code,
+      const created = await createTableSession({
         campaignId: targetCamp.id,
         campaignName: targetCamp.name,
-        gmToken: data.gmToken,
+        campaignSystem: targetCamp.system,
+      });
+
+      setGmSession({
+        sessionId: created.sessionId,
+        code: created.code,
+        formattedCode: created.formattedCode,
+        campaignId: created.campaignId,
+        campaignName: created.campaignName,
+        gmToken: created.gmToken,
       });
 
       onClose();
       onEnteredGm();
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : 'Erro ao iniciar sessão. Verifique se o servidor local está rodando.',
+        formatSupabaseError(
+          err,
+          'Não foi possível criar a sessão. Verifique a configuração do Supabase.',
+        ),
       );
     } finally {
       setSubmitting(false);
@@ -154,38 +139,15 @@ export function SessionRoleModal({
     setError(null);
 
     try {
-      const res = await fetch('/api/sessions/join', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          code: cleaned,
-          playerName: playerName.trim() || 'Jogador',
-        }),
-      });
-
-      const data = (await res.json().catch(() => null)) as {
-        ok?: boolean;
-        sessionId?: string;
-        code?: string;
-        formattedCode?: string;
-        campaignId?: string;
-        campaignName?: string;
-        playerId?: string;
-        playerName?: string;
-        error?: string;
-      } | null;
-
-      if (!res.ok || !data?.ok || !data.code || !data.campaignId) {
-        throw new Error(data?.error || 'Código de mesa inválido ou sessão encerrada.');
-      }
+      const joined = await joinTableSession(cleaned);
 
       // Garante que a campanha exista no IndexedDB local para o Mapa Tático carregar/sincronizar
-      const existingCamp = await db.campaigns.get(data.campaignId);
+      const existingCamp = await db.campaigns.get(joined.campaignId);
       if (!existingCamp) {
         const now = Date.now();
         await db.campaigns.put({
-          id: data.campaignId,
-          name: data.campaignName || 'Sessão Conectada',
+          id: joined.campaignId,
+          name: joined.campaignName || 'Sessão Conectada',
           system: 'D&D 5e',
           createdAt: now,
           updatedAt: now,
@@ -193,19 +155,21 @@ export function SessionRoleModal({
       }
 
       setPlayerSession({
-        sessionId: data.sessionId || `sess-${Date.now()}`,
-        code: data.code,
-        formattedCode: data.formattedCode || data.code,
-        campaignId: data.campaignId,
-        campaignName: data.campaignName || 'Mesa de RPG',
-        playerId: data.playerId || `plr-${Date.now()}`,
-        playerName: data.playerName || playerName.trim() || 'Jogador',
+        sessionId: joined.sessionId,
+        code: joined.code,
+        formattedCode: joined.formattedCode,
+        campaignId: joined.campaignId,
+        campaignName: joined.campaignName || 'Mesa de RPG',
+        playerId: `plr-${generateUUID().slice(0, 8)}`,
+        playerName: playerName.trim() || 'Jogador',
       });
 
       onClose();
       onEnteredPlayer();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Código de mesa inválido ou sessão encerrada.');
+      setError(
+        formatSupabaseError(err, 'Código de mesa inválido ou sessão encerrada.'),
+      );
     } finally {
       setSubmitting(false);
     }

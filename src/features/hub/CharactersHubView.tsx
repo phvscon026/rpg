@@ -13,6 +13,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { useBlobUrl } from '../../lib/useBlobUrl';
+import { assetUrl } from '../../utils/api';
 import type { Character } from '../../types';
 
 interface CharactersHubViewProps {
@@ -46,7 +47,7 @@ function CharacterHubCard({
   onDeleteSingle: () => void;
 }) {
   const blobUrl = useBlobUrl(ch.tokenBlobId ?? ch.avatarBlobId);
-  const imgSrc = blobUrl || ch.tokenUrl || ch.avatarUrl || null;
+  const imgSrc = blobUrl || assetUrl(ch.tokenUrl || ch.avatarUrl) || null;
 
   return (
     <div

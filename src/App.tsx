@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ensureSeedData } from './db/seed';
+import { validateGmToken } from './services/supabase/sessions';
 import { useSessionStore } from './stores/useSessionStore';
 import { HomePage } from './features/home/HomePage';
 import { PlayerLayout } from './features/player/PlayerLayout';
@@ -11,14 +12,27 @@ import { Dnd5eSheetEditorPage } from './features/characters/Dnd5eSheetEditorPage
 import { PlayerSessionPage } from './features/session/PlayerSessionPage';
 
 function RequireGmRoute({ children }: { children: ReactNode }) {
-  const { role, gmToken, setGuardNotice } = useSessionStore();
+  const { role, sessionId, gmToken, clearActiveSession, setGuardNotice } = useSessionStore();
   const isAuthorizedGm = role === 'gm' && Boolean(gmToken);
 
   useEffect(() => {
     if (!isAuthorizedGm) {
       setGuardNotice('Acesso restrito ao Mestre da sessão');
+      return;
     }
-  }, [isAuthorizedGm, setGuardNotice]);
+    if (!sessionId || !gmToken) return;
+
+    let cancelled = false;
+    void validateGmToken(sessionId, gmToken).then((valid) => {
+      if (cancelled || valid) return;
+      clearActiveSession();
+      setGuardNotice('Sessão do Mestre expirada ou encerrada.');
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthorizedGm, sessionId, gmToken, clearActiveSession, setGuardNotice]);
 
   if (!isAuthorizedGm) {
     return <Navigate to={role === 'player' ? '/sessao' : '/'} replace />;

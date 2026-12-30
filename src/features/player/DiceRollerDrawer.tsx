@@ -3,6 +3,8 @@ import { motion } from 'framer-motion';
 import { Dices, Minus, Plus, RotateCcw } from 'lucide-react';
 import { Badge, Button, DieIcon, Modal, TAP_FEEDBACK } from '../../components/ui';
 import { rollDice, type DiceRollResult, type DieSides } from '../../lib/dice';
+import { broadcastToTable } from '../../services/supabase/realtime';
+import { useSessionStore } from '../../stores/useSessionStore';
 
 export interface QuickRollRequest {
   id: number;
@@ -57,6 +59,16 @@ export function DiceRollerDrawer({ open, onClose, quickRollRequest }: DiceRoller
         setRollingLabel(null);
         setScrambleDisplay(null);
         setHistory((prev) => [finalResult, ...prev].slice(0, 15));
+        const { roomCode, playerName, role } = useSessionStore.getState();
+        if (roomCode) {
+          void broadcastToTable(roomCode, 'session:dice-rolled', {
+            playerName: role === 'gm' ? 'Mestre' : playerName || 'Jogador',
+            formula: label ? `${label} (${finalResult.formula})` : finalResult.formula,
+            total: finalResult.total,
+            rolls: finalResult.rolls,
+            timestamp: Date.now(),
+          });
+        }
         return;
       }
       const fake = Math.floor(Math.random() * sides * diceCount) + 1 + mod;

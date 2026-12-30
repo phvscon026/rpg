@@ -1,15 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { Check, Copy, Heart, Shield, UserMinus, Users, Wifi, WifiOff } from 'lucide-react';
 import { Badge, Button, Modal } from '../../components/ui';
 import type { RoomPlayerEntry } from '../../lib/socket';
+import { assetUrl } from '../../utils/api';
 import type { RemovePlayerTarget } from '../dm/RemovePlayerModal';
-
-interface NetworkAddress {
-  interfaceName: string;
-  address: string;
-  isPrivate: boolean;
-}
 
 interface RoomConnectModalProps {
   open: boolean;
@@ -30,29 +25,10 @@ export function RoomConnectModal({
   onPullToCombat,
   onRequestRemovePlayer,
 }: RoomConnectModalProps) {
-  const [addresses, setAddresses] = useState<NetworkAddress[]>([]);
-  const [selectedIp, setSelectedIp] = useState<string>(window.location.hostname);
   const [copied, setCopied] = useState(false);
 
-  useEffect(() => {
-    if (!open) return;
-    fetch('/api/network-info')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!data) return;
-        const list: NetworkAddress[] = data.addresses ?? [];
-        setAddresses(list);
-        if (data.primaryIp && data.primaryIp !== 'localhost') {
-          setSelectedIp(data.primaryIp);
-        }
-      })
-      .catch(() => {});
-  }, [open]);
-
-  const port = window.location.port ? `:${window.location.port}` : '';
-  const joinUrl = roomCode
-    ? `${window.location.protocol}//${selectedIp}${port}/jogador?sala=${encodeURIComponent(roomCode)}`
-    : '';
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const joinUrl = roomCode ? `${origin}/jogador?sala=${encodeURIComponent(roomCode)}` : '';
 
   async function copyUrl() {
     if (!joinUrl) return;
@@ -67,8 +43,8 @@ export function RoomConnectModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Mesa Presencial (Wi-Fi Local)"
-      subtitle="Os jogadores no mesmo Wi-Fi escaneiam o QR Code pelo celular para sincronizar PV, avatar e condições."
+      title="Conectar Jogadores na Mesa"
+      subtitle="Os jogadores escaneiam o QR Code pelo celular ou digitam o código da sala para sincronizar ficha, PV, condições e mapa em tempo real."
       size="md"
     >
       <div className="space-y-4">
@@ -76,7 +52,7 @@ export function RoomConnectModal({
           <div className="flex items-center gap-2">
             {connected ? (
               <Badge variant="success">
-                <Wifi className="w-3 h-3" /> Servidor Ativo
+                <Wifi className="w-3 h-3" /> Tempo Real Ativo
               </Badge>
             ) : (
               <Badge variant="danger">
@@ -89,21 +65,6 @@ export function RoomConnectModal({
               </span>
             )}
           </div>
-
-          {addresses.length > 1 && (
-            <select
-              value={selectedIp}
-              onChange={(e) => setSelectedIp(e.target.value)}
-              aria-label="Selecionar IP da rede local"
-              className="h-8 rounded-md bg-surface border border-strong px-2 text-xs text-ink font-mono"
-            >
-              {addresses.map((a) => (
-                <option key={`${a.interfaceName}-${a.address}`} value={a.address}>
-                  {a.address} ({a.interfaceName})
-                </option>
-              ))}
-            </select>
-          )}
         </div>
 
         {roomCode ? (
@@ -121,7 +82,13 @@ export function RoomConnectModal({
               <Button
                 variant="secondary"
                 size="sm"
-                icon={copied ? <Check className="w-3.5 h-3.5 text-[#82C9A0]" /> : <Copy className="w-3.5 h-3.5" />}
+                icon={
+                  copied ? (
+                    <Check className="w-3.5 h-3.5 text-[#82C9A0]" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )
+                }
                 onClick={copyUrl}
               >
                 {copied ? 'Copiado' : 'Copiar'}
@@ -130,8 +97,7 @@ export function RoomConnectModal({
           </div>
         ) : (
           <div className="p-5 rounded-md bg-inset border border-subtle text-center text-xs text-ink-secondary">
-            Inicie a aplicação com <code className="text-brass font-mono">npm run dev</code> para
-            subir o servidor WebSocket local e gerar o QR Code.
+            Inicie uma sessão como Mestre para gerar o código da sala e o QR Code.
           </div>
         )}
 
@@ -157,6 +123,7 @@ export function RoomConnectModal({
               {players.map((entry) => {
                 const ch = entry.character;
                 if (!ch) return null;
+                const resolvedAvatar = assetUrl(ch.avatarUrl);
                 return (
                   <div
                     key={entry.socketId}
@@ -166,13 +133,13 @@ export function RoomConnectModal({
                       <div
                         className="w-8 h-8 rounded-md overflow-hidden shrink-0 flex items-center justify-center text-xs font-bold text-canvas border-2"
                         style={{
-                          backgroundColor: ch.avatarDataUrl ? '#141210' : ch.avatarColor,
+                          backgroundColor: resolvedAvatar ? '#141210' : ch.avatarColor,
                           borderColor: ch.avatarColor,
                         }}
                       >
-                        {ch.avatarDataUrl ? (
+                        {resolvedAvatar ? (
                           <img
-                            src={ch.avatarDataUrl}
+                            src={resolvedAvatar}
                             alt={ch.name}
                             className="w-full h-full object-cover"
                           />
@@ -205,7 +172,7 @@ export function RoomConnectModal({
                               race: ch.race,
                               className: ch.className,
                               level: ch.level,
-                              hasAvatar: Boolean(ch.avatarDataUrl),
+                              hasAvatar: Boolean(resolvedAvatar),
                               isOnline: true,
                             })
                           }

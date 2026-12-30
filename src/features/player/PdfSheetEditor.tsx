@@ -1,4 +1,5 @@
 import { generateUUID } from '../../utils/uuid';
+import { assetUrl } from '../../utils/api';
 import { useEffect, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -385,7 +386,7 @@ export function PdfSheetEditor({ character, onCharacterUpdated }: PdfSheetEditor
           if (rec) buffer = await rec.data.arrayBuffer();
         }
         if (!buffer && character.pdfSheetUrl) {
-          const res = await fetch(character.pdfSheetUrl);
+          const res = await fetch(assetUrl(character.pdfSheetUrl));
           if (res.ok) buffer = await res.arrayBuffer();
         }
         if (!buffer) {

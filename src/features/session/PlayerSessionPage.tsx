@@ -1,7 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BookOpen, Dices, LogOut, Map as MapIcon } from 'lucide-react';
-import { emitSessionLeave, getSocket, sendBeaconSessionLeave } from '../../lib/socket';
+import { db } from '../../db/database';
+import {
+  registerActiveTableController,
+  subscribeTableChannel,
+  unregisterActiveTableController,
+  type TableChannelController,
+} from '../../services/supabase/realtime';
+import { fetchCampaignMapsRemote } from '../../services/supabase/sync';
 import { useSessionStore } from '../../stores/useSessionStore';
 import { DiceRollerDrawer } from '../player/DiceRollerDrawer';
 import { InteractiveTacticalMap } from '../vtt/InteractiveTacticalMap';
@@ -26,6 +33,7 @@ export function PlayerSessionPage() {
   const [activeTab, setActiveTab] = useState<SessionTab>('map');
   const [diceOpen, setDiceOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const controllerRef = useRef<TableChannelController | null>(null);
 
   function showToast(msg: string) {
     setToast(msg);
@@ -39,16 +47,29 @@ export function PlayerSessionPage() {
     }
   }, [role, roomCode, activeCampaignId, navigate]);
 
-  // Conexão Socket.io da sessão (entrada, saída, expulsão e encerramento)
+  // Baixa os mapas mais recentes da campanha ao entrar na sessão
+  useEffect(() => {
+    if (role !== 'player' || !activeCampaignId) return;
+    void fetchCampaignMapsRemote(activeCampaignId).then(async (remoteMaps) => {
+      if (remoteMaps.length === 0) return;
+      await db.maps.bulkPut(remoteMaps);
+    });
+  }, [role, activeCampaignId]);
+
+  // Conexão Supabase Realtime (Presence + Broadcast + Postgres Changes)
   useEffect(() => {
     if (role !== 'player' || !roomCode || !activeCampaignId) return;
-    const socket = getSocket();
     const charId = playerId || `plr-${roomCode}`;
 
-    function joinSession() {
-      socket.emit('session:join', {
-        roomCode,
-        campaignId: activeCampaignId,
+    const controller = subscribeTableChannel({
+      roomCode,
+      campaignId: activeCampaignId,
+      presenceKey: charId,
+      initialPresence: {
+        presenceKey: charId,
+        role: 'player',
+        characterId: charId,
+        connectedAt: Date.now(),
         character: {
           id: charId,
           name: playerName || 'Jogador',
@@ -62,56 +83,57 @@ export function PlayerSessionPage() {
           conditions: [],
           avatarColor: '#E0007A',
         },
-      });
-    }
+      },
+      handlers: {
+        onSessionEnded: (payload) => {
+          clearActiveSession();
+          setKickedNotice(payload?.reason || 'A sessão foi encerrada pelo Mestre.');
+          navigate('/', { replace: true });
+        },
+        onSessionKicked: (payload) => {
+          if (payload?.characterId && payload.characterId !== charId) return;
+          clearActiveSession();
+          setKickedNotice(payload?.reason || 'Você foi removido desta sessão pelo Mestre.');
+          navigate('/', { replace: true });
+        },
+        onCampaignDeleted: (payload) => {
+          if (payload?.campaignId && payload.campaignId !== activeCampaignId) return;
+          clearActiveSession();
+          setKickedNotice('A campanha desta sessão foi removida pelo Mestre.');
+          navigate('/', { replace: true });
+        },
+        onDiceRolled: (payload) => {
+          if (!payload) return;
+          showToast(`${payload.playerName || 'Mesa'} rolou ${payload.formula}: ${payload.total}`);
+        },
+        onMapUpdated: async (payload) => {
+          if (!payload?.map || payload.campaignId !== activeCampaignId) return;
+          const existing = await db.maps.get(payload.map.id);
+          await db.maps.put({
+            ...payload.map,
+            imageBlobId: existing?.imageBlobId,
+            fogMaskBlobId: existing?.fogMaskBlobId,
+          });
+        },
+      },
+    });
 
-    function handleSessionEnded(payload?: { reason?: string }) {
-      clearActiveSession();
-      setKickedNotice(payload?.reason || 'A sessão foi encerrada pelo Mestre.');
-      navigate('/', { replace: true });
-    }
-
-    function handleSessionKicked(payload?: { reason?: string }) {
-      clearActiveSession();
-      setKickedNotice(
-        payload?.reason || 'Você foi removido desta sessão pelo Mestre.',
-      );
-      navigate('/', { replace: true });
-    }
-
-    function handleDiceRolled(payload?: {
-      playerName?: string;
-      formula?: string;
-      total?: number;
-    }) {
-      if (!payload) return;
-      showToast(`${payload.playerName || 'Mesa'} rolou ${payload.formula}: ${payload.total}`);
-    }
+    controllerRef.current = controller;
+    registerActiveTableController(roomCode, controller);
 
     function handlePageExit() {
-      sendBeaconSessionLeave({
-        roomCode,
-        campaignId: activeCampaignId,
-        characterId: charId,
-      });
+      void controller.untrackPresence();
     }
 
-    socket.on('connect', joinSession);
-    socket.on('session:ended', handleSessionEnded);
-    socket.on('session:kicked', handleSessionKicked);
-    socket.on('session:dice-rolled', handleDiceRolled);
     window.addEventListener('pagehide', handlePageExit);
     window.addEventListener('beforeunload', handlePageExit);
 
-    if (socket.connected) joinSession();
-
     return () => {
-      socket.off('connect', joinSession);
-      socket.off('session:ended', handleSessionEnded);
-      socket.off('session:kicked', handleSessionKicked);
-      socket.off('session:dice-rolled', handleDiceRolled);
       window.removeEventListener('pagehide', handlePageExit);
       window.removeEventListener('beforeunload', handlePageExit);
+      unregisterActiveTableController(roomCode, controller);
+      controllerRef.current = null;
+      void controller.unsubscribe();
     };
   }, [
     role,
@@ -124,13 +146,10 @@ export function PlayerSessionPage() {
     navigate,
   ]);
 
-  function handleLeaveSession() {
-    if (roomCode) {
-      emitSessionLeave({
-        roomCode,
-        campaignId: activeCampaignId,
-        characterId: playerId || `plr-${roomCode}`,
-      });
+  async function handleLeaveSession() {
+    if (controllerRef.current) {
+      await controllerRef.current.unsubscribe();
+      controllerRef.current = null;
     }
     clearActiveSession();
     navigate('/', { replace: true });
@@ -202,7 +221,7 @@ export function PlayerSessionPage() {
 
             <button
               type="button"
-              onClick={handleLeaveSession}
+              onClick={() => void handleLeaveSession()}
               className="h-9 px-3 rounded-md border border-[#EAEAEA] hover:border-[#D93025] bg-[#FFFFFF] hover:bg-[#FDF2F2] text-xs font-bold text-[#555555] hover:text-[#D93025] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
             >
               <LogOut className="w-3.5 h-3.5" />

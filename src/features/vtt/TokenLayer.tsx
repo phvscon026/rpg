@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { motion } from 'framer-motion';
 import { EyeOff } from 'lucide-react';
 import { useBlobUrl } from '../../lib/useBlobUrl';
+import { assetUrl } from '../../utils/api';
 import type { MapToken, TokenSize } from '../../types';
 
 const SIZE_MULTIPLIER: Record<TokenSize, number> = {
@@ -58,7 +59,7 @@ function SingleToken({
   onMove,
 }: SingleTokenProps) {
   const blobUrl = useBlobUrl(token.avatarBlobId);
-  const avatarUrl = blobUrl || token.imageUrl || null;
+  const avatarUrl = blobUrl || assetUrl(token.imageUrl) || null;
   const dragRef = useRef<{
     startClientX: number;
     startClientY: number;

@@ -9,18 +9,58 @@ import { createCharacterRouter } from './src/characters/characterRoutes.ts';
 import { createMapRouter } from './src/maps/mapRoutes.ts';
 import { createSessionRouter, SessionRegistry } from './src/sessions/sessionRoutes.ts';
 
-const PORT = Number(process.env.MESAVIVA_PORT || 3001);
+const PORT = Number(process.env.PORT || process.env.MESAVIVA_PORT || 3001);
 const DISCONNECT_GRACE_MS = 5000;
 
+const ALLOWED_ORIGINS = String(process.env.FRONTEND_URL || '')
+  .split(',')
+  .map((s) => s.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
+function isOriginAllowed(origin) {
+  if (!origin) return true;
+  if (ALLOWED_ORIGINS.length === 0) return true;
+  const normalized = origin.replace(/\/+$/, '');
+  return ALLOWED_ORIGINS.includes(normalized);
+}
+
 const app = express();
+
+// CORS configurável via FRONTEND_URL (suporta múltiplas origens separadas por vírgula)
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (ALLOWED_ORIGINS.length === 0) {
+    res.setHeader('Access-Control-Allow-Origin', origin || '*');
+  } else if (origin && isOriginAllowed(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    'Content-Type, Authorization, x-gm-token, x-session-role',
+  );
+  res.setHeader('Access-Control-Allow-Credentials', 'true');
+
+  if (req.method === 'OPTIONS') {
+    res.sendStatus(204);
+    return;
+  }
+  next();
+});
+
 app.use(express.json({ limit: '5mb' }));
 app.use(express.text({ type: 'text/plain', limit: '64kb' }));
 
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: {
-    origin: '*',
-    methods: ['GET', 'POST', 'PUT', 'DELETE'],
+    origin: (origin, callback) => {
+      if (isOriginAllowed(origin)) callback(null, true);
+      else callback(new Error(`Origem não permitida pelo CORS: ${origin}`));
+    },
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+    credentials: true,
   },
   maxHttpBufferSize: 5 * 1024 * 1024, // 5MB para avatares sincronizados
 });

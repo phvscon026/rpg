@@ -3,20 +3,18 @@ import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { BookOpen, FileUp, Loader2 } from 'lucide-react';
 import { PdfReaderCore } from '../../components/pdf/PdfReaderCore';
-import { getSocket } from '../../lib/socket';
+import { isSupabaseConfigured, supabase } from '../../services/supabase/client';
+import { broadcastToTable } from '../../services/supabase/realtime';
+import {
+  listSessionRulebooks,
+  uploadSessionRulebook,
+  type SharedRulebookItem,
+} from '../../services/supabase/sessions';
+import { assetUrl } from '../../utils/api';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
-export interface SharedPdfItem {
-  id: string;
-  code: string;
-  campaignId: string;
-  title: string;
-  fileName: string;
-  pdfUrl: string;
-  uploadedBy: string;
-  addedAt: number;
-}
+export type SharedPdfItem = SharedRulebookItem;
 
 interface SessionPdfLibraryProps {
   roomCode: string;
@@ -45,37 +43,69 @@ export function SessionPdfLibrary({
   useEffect(() => {
     let mounted = true;
     setLoadingList(true);
-    fetch(
-      `/api/sessions/${encodeURIComponent(roomCode)}/pdfs?campaignId=${encodeURIComponent(campaignId)}`,
-    )
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: { ok?: boolean; pdfs?: SharedPdfItem[] } | null) => {
+
+    void listSessionRulebooks(campaignId)
+      .then((list) => {
         if (!mounted) return;
-        const list = data?.pdfs ?? [];
         setPdfs(list);
-        if (list.length > 0 && !selectedPdfId) setSelectedPdfId(list[0].id);
+        if (list.length > 0) {
+          setSelectedPdfId((cur) => cur ?? list[0].id);
+        }
       })
-      .catch(() => {})
       .finally(() => {
         if (mounted) setLoadingList(false);
       });
 
-    const socket = getSocket();
-    function handlePdfsUpdated(payload?: { code?: string; campaignId?: string; pdf?: SharedPdfItem }) {
-      if (!payload?.pdf) return;
-      if (payload.code && payload.code !== roomCode && payload.campaignId !== campaignId) return;
-      setPdfs((prev) => {
-        if (prev.some((x) => x.id === payload.pdf!.id)) return prev;
-        return [payload.pdf!, ...prev];
-      });
-      setSelectedPdfId((cur) => cur ?? payload.pdf!.id);
-      onNotify?.(`Novo livro disponível: "${payload.pdf.title}"`);
+    if (!isSupabaseConfigured || !supabase) {
+      return () => {
+        mounted = false;
+      };
     }
 
-    socket.on('session:pdfs-updated', handlePdfsUpdated);
+    const channel = supabase
+      .channel(`rulebooks:${campaignId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'rulebooks',
+          filter: `campaign_id=eq.${campaignId}`,
+        },
+        (change) => {
+          const row = change.new as {
+            id?: string;
+            campaign_id?: string;
+            session_code?: string;
+            title?: string;
+            file_name?: string;
+            file_url?: string;
+            file_path?: string;
+            uploaded_by?: string;
+            created_at?: string;
+          };
+          if (!row?.id || !row.file_url) return;
+          const item: SharedPdfItem = {
+            id: row.id,
+            code: row.session_code || roomCode,
+            campaignId: row.campaign_id || campaignId,
+            title: row.title || row.file_name || 'Livro PDF',
+            fileName: row.file_name || 'livro.pdf',
+            pdfUrl: row.file_url,
+            filePath: row.file_path || '',
+            uploadedBy: row.uploaded_by || 'Mesa',
+            addedAt: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
+          };
+          setPdfs((prev) => (prev.some((x) => x.id === item.id) ? prev : [item, ...prev]));
+          setSelectedPdfId((cur) => cur ?? item.id);
+          onNotify?.(`Novo livro disponível: "${item.title}"`);
+        },
+      )
+      .subscribe();
+
     return () => {
       mounted = false;
-      socket.off('session:pdfs-updated', handlePdfsUpdated);
+      void supabase?.removeChannel(channel);
     };
   }, [roomCode, campaignId]);
 
@@ -92,7 +122,7 @@ export function SessionPdfLibrary({
 
     (async () => {
       try {
-        const res = await fetch(activePdf.pdfUrl);
+        const res = await fetch(assetUrl(activePdf.pdfUrl));
         if (!res.ok) throw new Error('Falha ao baixar PDF.');
         const buf = await res.arrayBuffer();
         if (cancelled) return;
@@ -121,28 +151,21 @@ export function SessionPdfLibrary({
     if (!file || uploading) return;
     setUploading(true);
     try {
-      const fd = new FormData();
-      fd.append('file', file, file.name);
-      fd.append('campaignId', campaignId);
-      fd.append('uploadedBy', uploaderName);
-
-      const res = await fetch(`/api/sessions/${encodeURIComponent(roomCode)}/pdfs`, {
-        method: 'POST',
-        body: fd,
+      const uploaded = await uploadSessionRulebook({
+        campaignId,
+        roomCode,
+        file,
+        uploadedBy: uploaderName,
       });
-      const data = (await res.json().catch(() => null)) as {
-        ok?: boolean;
-        pdf?: SharedPdfItem;
-        error?: string;
-      } | null;
 
-      if (!res.ok || !data?.ok || !data.pdf) {
-        throw new Error(data?.error || 'Erro ao enviar livro PDF.');
-      }
-
-      setPdfs((prev) => (prev.some((x) => x.id === data.pdf!.id) ? prev : [data.pdf!, ...prev]));
-      setSelectedPdfId(data.pdf.id);
-      onNotify?.(`Livro "${data.pdf.title}" enviado para a mesa.`);
+      setPdfs((prev) => (prev.some((x) => x.id === uploaded.id) ? prev : [uploaded, ...prev]));
+      setSelectedPdfId(uploaded.id);
+      await broadcastToTable(roomCode, 'session:pdfs-updated', {
+        code: roomCode,
+        campaignId,
+        pdf: uploaded,
+      });
+      onNotify?.(`Livro "${uploaded.title}" enviado para a mesa.`);
     } catch (err) {
       onNotify?.(err instanceof Error ? err.message : 'Erro ao enviar arquivo PDF.');
     } finally {

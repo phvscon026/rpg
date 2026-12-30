@@ -1,4 +1,9 @@
 import { generateUUID } from '../../utils/uuid';
+import { assetUrl } from '../../utils/api';
+import { broadcastToTable } from '../../services/supabase/realtime';
+import { uploadAsset } from '../../services/supabase/storage';
+import { upsertMapRemote } from '../../services/supabase/sync';
+import { useSessionStore } from '../../stores/useSessionStore';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
@@ -88,7 +93,7 @@ export function InteractiveTacticalMap({
   const [activeMapId, setActiveMapId] = useState<string | null>(null);
   const activeMap = maps?.find((m) => m.id === activeMapId) ?? maps?.[0] ?? null;
   const blobImageUrl = useBlobUrl(activeMap?.imageBlobId);
-  const mapImageUrl = blobImageUrl || activeMap?.imageUrl || null;
+  const mapImageUrl = blobImageUrl || assetUrl(activeMap?.imageUrl) || null;
 
   // Modo Expandido (fullscreen modal) + Painéis recolhíveis
   const [expanded, setExpanded] = useState(initialExpanded);
@@ -205,7 +210,7 @@ export function InteractiveTacticalMap({
     return () => window.clearTimeout(timer);
   }, [expanded, activeMap?.id]);
 
-  // Persistência no servidor local (PUT /api/maps/:id -> ./data/maps.json + Socket.io)
+  // Persistência no Supabase (Postgres + Realtime Broadcast)
   const syncMapToServer = useCallback(
     (map: TacticalMapData, immediate = false) => {
       if (serverSyncTimerRef.current) {
@@ -214,16 +219,19 @@ export function InteractiveTacticalMap({
       }
 
       const doSync = () => {
-        fetch(`/api/maps/${encodeURIComponent(map.id)}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            ...map,
-            imageBlobId: undefined,
-            fogMaskBlobId: undefined,
+        void upsertMapRemote(map);
+        const activeRoomCode = useSessionStore.getState().roomCode;
+        if (activeRoomCode) {
+          void broadcastToTable(activeRoomCode, 'map:updated', {
+            campaignId: map.campaignId,
+            map: {
+              ...map,
+              imageBlobId: undefined,
+              fogMaskBlobId: undefined,
+            },
             showInitiativeBar: showInitiativeOnTv,
-          }),
-        }).catch(() => {});
+          });
+        }
       };
 
       if (immediate) doSync();
@@ -407,14 +415,8 @@ export function InteractiveTacticalMap({
 
     let imageUrl: string | undefined;
     try {
-      const fd = new FormData();
-      fd.append('file', file, file.name);
-      fd.append('mapId', newId);
-      const res = await fetch('/api/maps/upload', { method: 'POST', body: fd });
-      if (res.ok) {
-        const data = (await res.json()) as { ok?: boolean; imageUrl?: string };
-        if (data.ok && data.imageUrl) imageUrl = data.imageUrl;
-      }
+      const uploaded = await uploadAsset('maps', file, `map-${newId}-${file.name}`);
+      if (uploaded) imageUrl = uploaded.url;
     } catch {
       // Offline — segue com IndexedDB
     }
@@ -453,14 +455,8 @@ export function InteractiveTacticalMap({
     const blobId = await saveBlob(file, `tok-img-${selectedTokenId}`);
     let imageUrl: string | undefined;
     try {
-      const fd = new FormData();
-      fd.append('file', file, file.name);
-      fd.append('tokenId', selectedTokenId);
-      const res = await fetch('/api/maps/token-image', { method: 'POST', body: fd });
-      if (res.ok) {
-        const data = (await res.json()) as { ok?: boolean; imageUrl?: string };
-        if (data.ok && data.imageUrl) imageUrl = data.imageUrl;
-      }
+      const uploaded = await uploadAsset('tokens', file, `tok-${selectedTokenId}-${file.name}`);
+      if (uploaded) imageUrl = uploaded.url;
     } catch {
       // Offline
     }

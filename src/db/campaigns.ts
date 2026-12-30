@@ -1,24 +1,14 @@
 import { db } from './database';
 import { postTableMessage } from '../lib/broadcast';
-import { getSessionAuthHeaders } from '../stores/useSessionStore';
+import { broadcastToTable } from '../services/supabase/realtime';
+import { deleteCampaignRemote } from '../services/supabase/sessions';
+import { upsertCampaignRemote } from '../services/supabase/sync';
+import { useSessionStore } from '../stores/useSessionStore';
 import type { Campaign } from '../types';
 
 export async function syncCampaignToServer(campaign: Campaign): Promise<void> {
   try {
-    const pdfs = await db.pdfBooks.where('campaignId').equals(campaign.id).toArray();
-    await fetch(`/api/campaigns/${encodeURIComponent(campaign.id)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        id: campaign.id,
-        name: campaign.name,
-        system: campaign.system,
-        description: campaign.description,
-        pdfIds: pdfs.map((p) => p.fileName || p.id),
-        createdAt: campaign.createdAt,
-        updatedAt: campaign.updatedAt,
-      }),
-    });
+    await upsertCampaignRemote(campaign);
   } catch {
     // Modo offline — ignora erro de rede silenciosamente
   }
@@ -35,6 +25,10 @@ async function collectCampaignBlobIds(campaignId: string): Promise<Set<string>> 
   const ids = new Set<string>();
   for (const c of chars) {
     if (c.avatarBlobId) ids.add(c.avatarBlobId);
+    if (c.tokenBlobId) ids.add(c.tokenBlobId);
+    if (c.portraitBlobId) ids.add(c.portraitBlobId);
+    if (c.organizationSymbolBlobId) ids.add(c.organizationSymbolBlobId);
+    if (c.pdfSheetBlobId) ids.add(c.pdfSheetBlobId);
   }
   for (const m of monsters) {
     if (m.avatarBlobId) ids.add(m.avatarBlobId);
@@ -56,29 +50,23 @@ export async function deleteCampaignComplete(campaignId: string): Promise<{
   deletedId: string;
   remainingCampaigns: Campaign[];
 }> {
-  // 1. Garante registro prévio e aciona exclusão no backend (disco + fila IA + Socket.io)
-  const localCampaign = await db.campaigns.get(campaignId);
-  if (localCampaign) {
-    await syncCampaignToServer(localCampaign);
-    try {
-      const res = await fetch(`/api/campaigns/${encodeURIComponent(campaignId)}`, {
-        method: 'DELETE',
-        headers: getSessionAuthHeaders(),
-      });
-      if (!res.ok && res.status !== 404) {
-        const body = (await res.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(body?.error || `Falha ao excluir campanha no servidor (HTTP ${res.status}).`);
-      }
-    } catch (err) {
-      // Se o servidor estiver completamente offline (TypeError de rede), prossegue com exclusão local;
-      // se o servidor respondeu erro real (500 etc.), propaga.
-      if (!(err instanceof TypeError)) {
-        throw err;
-      }
+  const { roomCode, gmToken, activeCampaignId } = useSessionStore.getState();
+
+  // 1. Notifica dispositivos conectados via Supabase Realtime e exclui no Postgres + Storage
+  if (roomCode && activeCampaignId === campaignId) {
+    await broadcastToTable(roomCode, 'campaign:deleted', { campaignId });
+  }
+
+  try {
+    await deleteCampaignRemote(campaignId, gmToken);
+  } catch (err) {
+    // Se rede offline, prossegue com exclusão local; erros de autorização são propagados
+    if (err instanceof Error && !err.message.toLowerCase().includes('fetch')) {
+      throw err;
     }
   }
 
-  // 2. Descobre blobs exclusivos desta campanha
+  // 2. Descobre blobs exclusivos desta campanha no IndexedDB
   const targetBlobs = await collectCampaignBlobIds(campaignId);
   const otherCampaigns = (await db.campaigns.toArray()).filter((c) => c.id !== campaignId);
   const sharedBlobs = new Set<string>();
@@ -117,6 +105,9 @@ export async function deleteCampaignComplete(campaignId: string): Promise<{
       await db.campaigns.delete(campaignId);
     },
   );
+
+  // Marca explicitamente inicialização para nunca recriar seed após apagar a última campanha
+  localStorage.setItem('mesaviva:initialized', '1');
 
   // 4. Notifica abas /mesa via BroadcastChannel
   postTableMessage({ type: 'CAMPAIGN_DELETED', campaignId });

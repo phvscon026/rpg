@@ -35,12 +35,14 @@ import {
   type SyncConflict,
 } from '../../lib/bidirectionalSync';
 import { getCharacterSyncMeta } from '../../lib/characterSyncMeta';
+import { buildSyncPayload } from '../../lib/socket';
 import {
-  buildSyncPayload,
-  emitSessionLeave,
-  getSocket,
-  sendBeaconSessionLeave,
-} from '../../lib/socket';
+  registerActiveTableController,
+  subscribeTableChannel,
+  unregisterActiveTableController,
+  type TableChannelController,
+} from '../../services/supabase/realtime';
+import { joinTableSession } from '../../services/supabase/sessions';
 import { useSessionStore } from '../../stores/useSessionStore';
 import {
   Badge,
@@ -103,6 +105,7 @@ export function PlayerLayout() {
   const savedSnapshotsRef = useRef<Map<string, string>>(new Map());
   const savedFeedbackTimerRef = useRef<number | null>(null);
   const latestCharacterRef = useRef<Character | null>(null);
+  const tableControllerRef = useRef<TableChannelController | null>(null);
 
   const campaigns = useLiveQuery(() => db.campaigns.toArray(), []);
   const campaignId = activeCampaignId ?? campaigns?.[0]?.id ?? '';
@@ -183,87 +186,6 @@ export function PlayerLayout() {
   }, [characters, activeCharacterId, setActiveCharacterId]);
 
   useEffect(() => {
-    const socket = getSocket();
-
-    function handleCampaignDeleted(payload?: { campaignId?: string }) {
-      if (!payload?.campaignId) return;
-      if (payload.campaignId === campaignId || payload.campaignId === activeCampaignId) {
-        emitSessionLeave({
-          roomCode: activeSessionRef.current.roomCode,
-          campaignId: activeSessionRef.current.campaignId,
-          characterId: activeSessionRef.current.characterId,
-        });
-        setActiveCharacterId(null);
-        setActiveCampaignId(null);
-        setRoom(null, false);
-        setSearchParams({});
-        setCampaignClosedNotice(true);
-      }
-    }
-
-    async function handleSessionKicked(payload?: {
-      campaignId?: string;
-      characterId?: string;
-      reason?: string;
-    }) {
-      const kickedCharId = payload?.characterId;
-      const kickedCampId = payload?.campaignId ?? activeSessionRef.current.campaignId;
-      if (kickedCharId && activeSessionRef.current.characterId && kickedCharId !== activeSessionRef.current.characterId) {
-        return;
-      }
-
-      setRoom(null, false);
-      setActiveCharacterId(null);
-      setActiveCampaignId(null);
-      setSearchParams({});
-
-      if (kickedCharId) {
-        await purgeCharacterLocally(kickedCampId || '', kickedCharId).catch(() => {});
-      }
-
-      setKickedNotice(
-        payload?.reason || 'Você e seu personagem foram removidos desta campanha pelo Mestre.',
-      );
-      navigate('/', { replace: true });
-    }
-
-    socket.on('campaign:deleted', handleCampaignDeleted);
-    socket.on('session:kicked', handleSessionKicked);
-    return () => {
-      socket.off('campaign:deleted', handleCampaignDeleted);
-      socket.off('session:kicked', handleSessionKicked);
-    };
-  }, [
-    campaignId,
-    activeCampaignId,
-    navigate,
-    setActiveCampaignId,
-    setActiveCharacterId,
-    setKickedNotice,
-    setRoom,
-    setSearchParams,
-  ]);
-
-  // Notifica saída limpa ao fechar aba/navegador (pagehide / beforeunload)
-  useEffect(() => {
-    if (!roomCode || !activeCharacter?.id) return;
-
-    function handlePageExit() {
-      const { roomCode: rc, campaignId: cid, characterId: chId } = activeSessionRef.current;
-      if (rc && chId) {
-        sendBeaconSessionLeave({ roomCode: rc, campaignId: cid, characterId: chId });
-      }
-    }
-
-    window.addEventListener('pagehide', handlePageExit);
-    window.addEventListener('beforeunload', handlePageExit);
-    return () => {
-      window.removeEventListener('pagehide', handlePageExit);
-      window.removeEventListener('beforeunload', handlePageExit);
-    };
-  }, [roomCode, activeCharacter?.id]);
-
-  useEffect(() => {
     const queryRoom = searchParams.get('sala')?.trim().toUpperCase();
     if (queryRoom && queryRoom !== roomCode) {
       setRoom(queryRoom, false);
@@ -271,23 +193,61 @@ export function PlayerLayout() {
     }
   }, [searchParams, roomCode, setRoom]);
 
+  // Conexão Supabase Realtime da ficha do jogador com a mesa (Presence + Broadcast + Sync)
   useEffect(() => {
     if (!roomCode || !activeCharacter) return;
-    const socket = getSocket();
     const currentCode = roomCode;
+    let cancelled = false;
+    let controller: TableChannelController | null = null;
+    let unregisterSync: (() => void) | null = null;
 
-    async function joinAndSync() {
-      if (!activeCharacter) return;
-      const payload = await buildSyncPayload(activeCharacter);
-      socket.emit(
-        'session:join',
-        { roomCode: currentCode, campaignId, character: payload },
-        (res?: { ok: boolean; campaignId?: string | null }) => {
-          if (res?.ok) {
-            setRoom(currentCode, true);
-            const targetCampaignId = res.campaignId || campaignId;
-            if (targetCampaignId && activeCharacter) {
-              void syncCharacterWithServer(targetCampaignId, activeCharacter, currentCode)
+    void (async () => {
+      let targetCampaignId = campaignId;
+      try {
+        const sessionInfo = await joinTableSession(currentCode);
+        if (cancelled) return;
+        targetCampaignId = sessionInfo.campaignId || campaignId;
+        if (targetCampaignId && targetCampaignId !== activeCampaignId) {
+          const existingCamp = await db.campaigns.get(targetCampaignId);
+          if (!existingCamp) {
+            const now = Date.now();
+            await db.campaigns.put({
+              id: targetCampaignId,
+              name: sessionInfo.campaignName || 'Sessão Conectada',
+              system: 'D&D 5e',
+              createdAt: now,
+              updatedAt: now,
+            });
+          }
+          setActiveCampaignId(targetCampaignId);
+        }
+      } catch {
+        // Se código não existir no Supabase ou modo offline, segue com fallback local
+      }
+
+      if (cancelled || !activeCharacter) return;
+      const initialPayload = await buildSyncPayload(activeCharacter);
+
+      controller = subscribeTableChannel({
+        roomCode: currentCode,
+        campaignId: targetCampaignId,
+        presenceKey: activeCharacter.id,
+        initialPresence: {
+          presenceKey: activeCharacter.id,
+          role: 'player',
+          characterId: activeCharacter.id,
+          character: initialPayload,
+          connectedAt: Date.now(),
+        },
+        handlers: {
+          onStatusChange: (isConn) => {
+            setRoom(currentCode, isConn);
+            if (isConn && targetCampaignId && latestCharacterRef.current) {
+              void syncCharacterWithServer(
+                targetCampaignId,
+                latestCharacterRef.current,
+                currentCode,
+              )
                 .then((syncRes) => {
                   if (syncRes.status === 'pushed') {
                     savedSnapshotsRef.current.set(
@@ -315,38 +275,104 @@ export function PlayerLayout() {
                 })
                 .catch(() => {});
             }
-          }
+          },
+          onCampaignDeleted: (payload) => {
+            if (!payload?.campaignId) return;
+            if (payload.campaignId === targetCampaignId || payload.campaignId === activeCampaignId) {
+              void controller?.unsubscribe();
+              setActiveCharacterId(null);
+              setActiveCampaignId(null);
+              setRoom(null, false);
+              setSearchParams({});
+              setCampaignClosedNotice(true);
+            }
+          },
+          onSessionEnded: (payload) => {
+            void controller?.unsubscribe();
+            setRoom(null, false);
+            setSearchParams({});
+            showToast('error', payload?.reason || 'A sessão foi encerrada pelo Mestre.');
+          },
+          onSessionKicked: async (payload) => {
+            const kickedCharId = payload?.characterId;
+            const kickedCampId = payload?.campaignId ?? activeSessionRef.current.campaignId;
+            if (
+              kickedCharId &&
+              activeSessionRef.current.characterId &&
+              kickedCharId !== activeSessionRef.current.characterId
+            ) {
+              return;
+            }
+            void controller?.unsubscribe();
+            setRoom(null, false);
+            setActiveCharacterId(null);
+            setActiveCampaignId(null);
+            setSearchParams({});
+
+            if (kickedCharId) {
+              await purgeCharacterLocally(kickedCampId || '', kickedCharId).catch(() => {});
+            }
+
+            setKickedNotice(
+              payload?.reason || 'Você e seu personagem foram removidos desta campanha pelo Mestre.',
+            );
+            navigate('/', { replace: true });
+          },
         },
-      );
-    }
-
-    function handleDisconnect() {
-      setRoom(currentCode, false);
-    }
-
-    socket.on('connect', joinAndSync);
-    socket.on('disconnect', handleDisconnect);
-
-    if (socket.connected) {
-      void joinAndSync();
-    }
-
-    const unregister = registerCharacterSyncListener(async (updatedChar) => {
-      if (updatedChar.id !== activeCharacter.id) return;
-      const payload = await buildSyncPayload(updatedChar);
-      socket.emit('player:sync-character', {
-        roomCode: currentCode,
-        campaignId,
-        character: payload,
       });
-    });
+
+      tableControllerRef.current = controller;
+      registerActiveTableController(currentCode, controller);
+
+      unregisterSync = registerCharacterSyncListener(async (updatedChar) => {
+        if (updatedChar.id !== activeCharacter.id || !controller) return;
+        const payload = await buildSyncPayload(updatedChar);
+        await controller.trackPresence({
+          presenceKey: updatedChar.id,
+          role: 'player',
+          characterId: updatedChar.id,
+          character: payload,
+          connectedAt: Date.now(),
+        });
+        await controller.broadcast('player:sync-character', {
+          campaignId: targetCampaignId,
+          character: payload,
+        });
+      });
+    })();
+
+    function handlePageExit() {
+      void tableControllerRef.current?.untrackPresence();
+    }
+
+    window.addEventListener('pagehide', handlePageExit);
+    window.addEventListener('beforeunload', handlePageExit);
 
     return () => {
-      unregister();
-      socket.off('connect', joinAndSync);
-      socket.off('disconnect', handleDisconnect);
+      cancelled = true;
+      window.removeEventListener('pagehide', handlePageExit);
+      window.removeEventListener('beforeunload', handlePageExit);
+      unregisterSync?.();
+      if (controller) {
+        unregisterActiveTableController(currentCode, controller);
+        if (tableControllerRef.current === controller) {
+          tableControllerRef.current = null;
+        }
+        void controller.unsubscribe();
+      }
     };
-  }, [roomCode, activeCharacter?.id, campaignId, setRoom]);
+  }, [
+    roomCode,
+    activeCharacter?.id,
+    campaignId,
+    activeCampaignId,
+    navigate,
+    setActiveCampaignId,
+    setActiveCharacterId,
+    setKickedNotice,
+    setRoom,
+    setSearchParams,
+  ]);
 
   const handleExplicitSave = useCallback(
     async (options?: { silent?: boolean }): Promise<boolean> => {
@@ -438,9 +464,9 @@ export function PlayerLayout() {
     if (hasUnsavedChanges) {
       await handleExplicitSave({ silent: true });
     }
-    const { roomCode: rc, campaignId: cid, characterId: chId } = activeSessionRef.current;
-    if (rc) {
-      emitSessionLeave({ roomCode: rc, campaignId: cid, characterId: chId });
+    if (tableControllerRef.current) {
+      await tableControllerRef.current.unsubscribe();
+      tableControllerRef.current = null;
     }
     setRoom(null, false);
     setSearchParams({});
@@ -508,11 +534,7 @@ export function PlayerLayout() {
     setLinkingCharId(offlineChar.id);
     try {
       if (roomCode && activeCharacter && offlineChar.id !== activeCharacter.id) {
-        emitSessionLeave({
-          roomCode,
-          campaignId,
-          characterId: activeCharacter.id,
-        });
+        await tableControllerRef.current?.untrackPresence();
       }
 
       if (roomCode) {
@@ -564,11 +586,8 @@ export function PlayerLayout() {
     e.preventDefault();
     const cleaned = roomInput.trim().toUpperCase();
     if (roomCode && cleaned !== roomCode) {
-      emitSessionLeave({
-        roomCode,
-        campaignId,
-        characterId: activeCharacter?.id ?? null,
-      });
+      void tableControllerRef.current?.unsubscribe();
+      tableControllerRef.current = null;
     }
     if (!cleaned) {
       setRoom(null, false);
@@ -944,11 +963,7 @@ export function PlayerLayout() {
                           await handleExplicitSave({ silent: true });
                         }
                         if (roomCode && activeCharacter && c.id !== activeCharacter.id) {
-                          emitSessionLeave({
-                            roomCode,
-                            campaignId,
-                            characterId: activeCharacter.id,
-                          });
+                          await tableControllerRef.current?.untrackPresence();
                         }
                         setActiveCharacterId(c.id);
                         setCharPickerOpen(false);

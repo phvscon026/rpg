@@ -30,11 +30,18 @@ import {
   MODAL_PANEL_VARIANTS,
   TAB_CONTENT_VARIANTS,
 } from '../../components/ui';
-import { db, saveBlob } from '../../db/database';
+import { db } from '../../db/database';
 import { purgeCharacterLocally, removePlayerFromCampaignComplete } from '../../db/characters';
 import { postTableMessage } from '../../lib/broadcast';
 import { normalizeInspiration } from '../../lib/dnd5e';
-import { getSocket, type RoomPlayerEntry, type SyncedCharacterPayload } from '../../lib/socket';
+import type { RoomPlayerEntry, SyncedCharacterPayload } from '../../lib/socket';
+import {
+  broadcastToTable,
+  registerActiveTableController,
+  subscribeTableChannel,
+  unregisterActiveTableController,
+} from '../../services/supabase/realtime';
+import { endTableSession } from '../../services/supabase/sessions';
 import { useCombatStore } from '../../stores/useCombatStore';
 import { useSessionStore } from '../../stores/useSessionStore';
 import { createBlankCharacter } from '../player/useCharacterSync';
@@ -46,15 +53,6 @@ import { PdfLibrary } from './pdf/PdfLibrary';
 import { RemovePlayerModal, type RemovePlayerTarget } from './RemovePlayerModal';
 
 type DmTab = 'combat' | 'books' | 'map';
-
-async function dataUrlToBlob(dataUrl: string): Promise<Blob | null> {
-  try {
-    const res = await fetch(dataUrl);
-    return await res.blob();
-  } catch {
-    return null;
-  }
-}
 
 export function DmLayout() {
   const navigate = useNavigate();
@@ -101,36 +99,13 @@ export function DmLayout() {
   }
 
   useEffect(() => {
-    if (!campaign) return;
-    const socket = getSocket();
-    const savedCode = roomCode || localStorage.getItem('mesaviva:dmRoomCode') || undefined;
-
-    function attachRoom() {
-      if (!campaign) return;
-      socket.emit(
-        'dm:create-room',
-        { roomCode: savedCode, campaignId: campaign.id },
-        (res?: { ok: boolean; roomCode?: string; players?: RoomPlayerEntry[] }) => {
-          if (res?.ok && res.roomCode) {
-            localStorage.setItem('mesaviva:dmRoomCode', res.roomCode);
-            setRoom(res.roomCode, true);
-            setOnlinePlayers(res.players ?? []);
-          }
-        },
-      );
-    }
+    if (!campaign || !roomCode) return;
+    const activeCode = roomCode;
+    localStorage.setItem('mesaviva:dmRoomCode', activeCode);
 
     async function handlePlayerUpdated(payload: { character?: SyncedCharacterPayload }) {
       const incoming = payload?.character;
       if (!incoming || !campaign) return;
-
-      let avatarBlobId: string | undefined;
-      if (incoming.avatarDataUrl) {
-        const blob = await dataUrlToBlob(incoming.avatarDataUrl);
-        if (blob) {
-          avatarBlobId = await saveBlob(blob, `sync-avatar-${incoming.id}`);
-        }
-      }
 
       const existing = await db.characters.get(incoming.id);
       const merged = existing
@@ -160,7 +135,7 @@ export function DmLayout() {
             skills: incoming.skills ?? existing.skills,
             skillOverrides: incoming.skillOverrides ?? existing.skillOverrides,
             avatarColor: incoming.avatarColor,
-            avatarBlobId: avatarBlobId ?? existing.avatarBlobId,
+            avatarUrl: incoming.avatarUrl || existing.avatarUrl,
             updatedAt: Date.now(),
           }
         : {
@@ -188,7 +163,7 @@ export function DmLayout() {
             skills: incoming.skills ?? {},
             skillOverrides: incoming.skillOverrides,
             avatarColor: incoming.avatarColor,
-            avatarBlobId,
+            avatarUrl: incoming.avatarUrl,
           };
 
       await db.characters.put(merged);
@@ -228,45 +203,48 @@ export function DmLayout() {
       );
     }
 
-    function handlePlayersUpdated(payload: { players?: RoomPlayerEntry[] }) {
-      setOnlinePlayers(payload?.players ?? []);
-    }
+    const controller = subscribeTableChannel({
+      roomCode: activeCode,
+      campaignId: campaign.id,
+      presenceKey: `gm-${campaign.id}`,
+      initialPresence: {
+        presenceKey: `gm-${campaign.id}`,
+        role: 'gm',
+        connectedAt: Date.now(),
+      },
+      handlers: {
+        onStatusChange: (isConn) => {
+          setRoom(activeCode, isConn);
+        },
+        onPlayersChange: (players) => {
+          setOnlinePlayers(players);
+        },
+        onPlayerLeft: (payload) => {
+          setOnlinePlayers((prev) =>
+            prev.filter((p) => (p.characterId || p.character?.id) !== payload.characterId),
+          );
+          const name = payload.name?.trim() || 'Jogador';
+          showToast('info', `${name} saiu da sessão.`);
+        },
+        onCharacterSynced: (payload) => {
+          void handlePlayerUpdated(payload);
+        },
+        onCharacterRemoved: (payload) => {
+          void handleCharacterRemoved(payload);
+        },
+        onDiceRolled: (payload) => {
+          showToast('info', `${payload.playerName || 'Jogador'} rolou ${payload.formula}: ${payload.total}`);
+        },
+      },
+    });
 
-    function handlePlayerLeft(payload?: { characterId?: string; characterName?: string }) {
-      if (!payload) return;
-      if (payload.characterId) {
-        setOnlinePlayers((prev) =>
-          prev.filter((p) => (p.characterId || p.character?.id) !== payload.characterId),
-        );
-      }
-      const name = payload.characterName?.trim() || 'Jogador';
-      showToast('info', `${name} saiu da sessão.`);
-    }
-
-    function handleDisconnect() {
-      setRoom(localStorage.getItem('mesaviva:dmRoomCode'), false);
-    }
-
-    socket.on('connect', attachRoom);
-    socket.on('disconnect', handleDisconnect);
-    socket.on('session:players-updated', handlePlayersUpdated);
-    socket.on('session:player-left', handlePlayerLeft);
-    socket.on('dm:player-updated', handlePlayerUpdated);
-    socket.on('campaign:character-removed', handleCharacterRemoved);
-
-    if (socket.connected) {
-      attachRoom();
-    }
+    registerActiveTableController(activeCode, controller);
 
     return () => {
-      socket.off('connect', attachRoom);
-      socket.off('disconnect', handleDisconnect);
-      socket.off('session:players-updated', handlePlayersUpdated);
-      socket.off('session:player-left', handlePlayerLeft);
-      socket.off('dm:player-updated', handlePlayerUpdated);
-      socket.off('campaign:character-removed', handleCharacterRemoved);
+      unregisterActiveTableController(activeCode, controller);
+      void controller.unsubscribe();
     };
-  }, [campaign?.id, setRoom, syncCharacterIntoCombat]);
+  }, [campaign?.id, roomCode, setRoom, syncCharacterIntoCombat]);
 
   async function handleConfirmRemovePlayer(target: RemovePlayerTarget) {
     if (!campaign) return;
@@ -290,13 +268,11 @@ export function DmLayout() {
 
   async function handleEndSession() {
     if (roomCode && gmToken) {
-      await fetch(`/api/sessions/${encodeURIComponent(roomCode)}/end`, {
-        method: 'POST',
-        headers: {
-          'x-gm-token': gmToken,
-          'x-session-role': 'gm',
-        },
-      }).catch(() => {});
+      await broadcastToTable(roomCode, 'session:ended', {
+        code: roomCode,
+        reason: 'A sessão foi encerrada pelo Mestre.',
+      });
+      await endTableSession(roomCode, gmToken).catch(() => {});
     }
     clearActiveSession();
     navigate('/', { replace: true });

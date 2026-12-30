@@ -1,0 +1,274 @@
+import type { Campaign, Character, Note, TacticalMapData } from '../../types';
+import { isSupabaseConfigured, supabase } from './client';
+import { deleteAssets, extractStoragePathFromUrl } from './storage';
+
+export interface CharacterStoragePaths {
+  avatarPath?: string;
+  tokenPath?: string;
+  portraitPath?: string;
+  symbolPath?: string;
+  pdfSheetPath?: string;
+}
+
+/**
+ * Sincroniza (upsert) uma campanha no Postgres.
+ */
+export async function upsertCampaignRemote(campaign: Campaign): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  const { error } = await supabase.from('campaigns').upsert(
+    {
+      id: campaign.id,
+      name: campaign.name,
+      system: campaign.system || 'D&D 5e',
+      description: campaign.description ?? '',
+      active_map_id: campaign.activeMapId ?? null,
+    },
+    { onConflict: 'id' },
+  );
+  if (error) {
+    console.warn('[MesaViva Sync] Erro ao salvar campanha no Supabase:', error.message);
+  }
+}
+
+/**
+ * Busca um personagem no Postgres pelo ID.
+ */
+export async function fetchCharacterRemote(characterId: string): Promise<{
+  character: Record<string, unknown>;
+  notes: Note[];
+  updatedAtIso: string;
+} | null> {
+  if (!isSupabaseConfigured || !supabase) return null;
+
+  const { data, error } = await supabase
+    .from('characters')
+    .select('*')
+    .eq('id', characterId)
+    .maybeSingle();
+
+  if (error || !data) return null;
+
+  const structured = (data.data ?? {}) as Record<string, unknown>;
+  return {
+    character: {
+      ...structured,
+      id: data.id,
+      campaignId: data.campaign_id ?? structured.campaignId ?? '',
+      name: data.name ?? structured.name ?? 'Personagem',
+      race: data.race ?? structured.race ?? 'Humano',
+      className: data.class_name ?? structured.className ?? 'Guerreiro',
+      level: data.level ?? structured.level ?? 1,
+      avatarUrl: data.avatar_url || structured.avatarUrl || '',
+      tokenUrl: data.token_url || structured.tokenUrl || '',
+      portraitUrl: data.portrait_url || structured.portraitUrl || '',
+      organizationSymbolUrl: data.symbol_url || structured.organizationSymbolUrl || '',
+      pdfSheetUrl: data.pdf_sheet_url || structured.pdfSheetUrl || '',
+      pdfSheetFileName: data.pdf_sheet_name || structured.pdfSheetFileName || '',
+      notes: Array.isArray(data.notes) ? data.notes : [],
+      updatedAtIso: data.updated_at,
+    },
+    notes: Array.isArray(data.notes) ? (data.notes as Note[]) : [],
+    updatedAtIso: data.updated_at,
+  };
+}
+
+/**
+ * Salva (upsert) um personagem no Postgres, sem Base64 (apenas URLs e paths do Storage).
+ */
+export async function upsertCharacterRemote(params: {
+  campaignId?: string | null;
+  character: Character;
+  notes?: Note[];
+  storagePaths?: CharacterStoragePaths;
+}): Promise<{ updatedAtIso: string } | null> {
+  if (!isSupabaseConfigured || !supabase) return null;
+
+  const { character, notes, storagePaths } = params;
+  const campaignId = params.campaignId || character.campaignId || null;
+
+  // Garante que a campanha pai exista caso campaignId seja uma campanha válida
+  if (campaignId && campaignId !== 'offline') {
+    await supabase
+      .from('campaigns')
+      .upsert({ id: campaignId, name: 'Campanha', system: 'D&D 5e' }, { onConflict: 'id', ignoreDuplicates: true });
+  }
+
+  // Strip local-only IndexedDB blob IDs before storing JSONB in Postgres
+  const cleanData: Record<string, unknown> = {
+    ...character,
+    avatarBlobId: undefined,
+    tokenBlobId: undefined,
+    portraitBlobId: undefined,
+    organizationSymbolBlobId: undefined,
+    pdfSheetBlobId: undefined,
+  };
+
+  const payload: Record<string, unknown> = {
+    id: character.id,
+    campaign_id: campaignId && campaignId !== 'offline' ? campaignId : null,
+    name: character.name || 'Personagem',
+    race: character.race || 'Humano',
+    class_name: character.className || 'Guerreiro',
+    level: character.level || 1,
+    data: cleanData,
+    avatar_url: character.avatarUrl || '',
+    avatar_path: storagePaths?.avatarPath ?? extractStoragePathFromUrl(character.avatarUrl) ?? '',
+    token_url: character.tokenUrl || '',
+    token_path: storagePaths?.tokenPath ?? extractStoragePathFromUrl(character.tokenUrl) ?? '',
+    portrait_url: character.portraitUrl || '',
+    portrait_path:
+      storagePaths?.portraitPath ?? extractStoragePathFromUrl(character.portraitUrl) ?? '',
+    symbol_url: character.organizationSymbolUrl || '',
+    symbol_path:
+      storagePaths?.symbolPath ??
+      extractStoragePathFromUrl(character.organizationSymbolUrl) ??
+      '',
+    pdf_sheet_url: character.pdfSheetUrl || '',
+    pdf_sheet_path:
+      storagePaths?.pdfSheetPath ?? extractStoragePathFromUrl(character.pdfSheetUrl) ?? '',
+    pdf_sheet_name: character.pdfSheetFileName || '',
+  };
+
+  if (notes !== undefined) {
+    payload.notes = notes;
+  }
+
+  const { data, error } = await supabase
+    .from('characters')
+    .upsert(payload, { onConflict: 'id' })
+    .select('updated_at')
+    .single();
+
+  if (error) {
+    throw new Error(`Erro ao salvar personagem no Supabase: ${error.message}`);
+  }
+
+  return { updatedAtIso: data?.updated_at ?? new Date().toISOString() };
+}
+
+/**
+ * Remove 1 ou vários personagens do Postgres e apaga fisicamente seus arquivos no Storage.
+ */
+export async function deleteCharactersRemote(characterIds: string[]): Promise<void> {
+  if (!isSupabaseConfigured || !supabase || characterIds.length === 0) return;
+
+  const { data: rows } = await supabase
+    .from('characters')
+    .select('id, avatar_path, token_path, portrait_path, symbol_path, pdf_sheet_path')
+    .in('id', characterIds);
+
+  const pathsToDelete: string[] = [];
+  for (const r of rows ?? []) {
+    if (r.avatar_path) pathsToDelete.push(r.avatar_path);
+    if (r.token_path) pathsToDelete.push(r.token_path);
+    if (r.portrait_path) pathsToDelete.push(r.portrait_path);
+    if (r.symbol_path) pathsToDelete.push(r.symbol_path);
+    if (r.pdf_sheet_path) pathsToDelete.push(r.pdf_sheet_path);
+  }
+
+  const { error } = await supabase.from('characters').delete().in('id', characterIds);
+  if (error) {
+    throw new Error(`Erro ao excluir fichas no Supabase: ${error.message}`);
+  }
+
+  if (pathsToDelete.length > 0) {
+    await deleteAssets(pathsToDelete);
+  }
+}
+
+/**
+ * Remove o PDF de ficha vinculado a um personagem no Postgres e no Storage.
+ */
+export async function removeCharacterPdfRemote(characterId: string): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+
+  const { data } = await supabase
+    .from('characters')
+    .select('pdf_sheet_path')
+    .eq('id', characterId)
+    .maybeSingle();
+
+  if (data?.pdf_sheet_path) {
+    await deleteAssets([data.pdf_sheet_path]);
+  }
+
+  await supabase
+    .from('characters')
+    .update({ pdf_sheet_url: '', pdf_sheet_path: '', pdf_sheet_name: '' })
+    .eq('id', characterId);
+}
+
+/**
+ * Salva (upsert) o estado do Mapa Tático no Postgres (zero Base64).
+ */
+export async function upsertMapRemote(
+  map: TacticalMapData,
+  storagePaths?: { imagePath?: string; fogPath?: string },
+): Promise<void> {
+  if (!isSupabaseConfigured || !supabase || !map.campaignId) return;
+
+  // Garante campanha pai
+  await supabase
+    .from('campaigns')
+    .upsert({ id: map.campaignId, name: 'Campanha', system: 'D&D 5e' }, { onConflict: 'id', ignoreDuplicates: true });
+
+  const cleanData: Record<string, unknown> = {
+    ...map,
+    imageBlobId: undefined,
+    fogMaskBlobId: undefined,
+  };
+
+  const { error } = await supabase.from('maps').upsert(
+    {
+      id: map.id,
+      campaign_id: map.campaignId,
+      name: map.name || 'Mapa Tático',
+      image_url: map.imageUrl || '',
+      image_path: storagePaths?.imagePath ?? extractStoragePathFromUrl(map.imageUrl) ?? '',
+      data: cleanData,
+    },
+    { onConflict: 'id' },
+  );
+
+  if (error) {
+    console.warn('[MesaViva Sync] Erro ao salvar mapa no Supabase:', error.message);
+  }
+}
+
+/**
+ * Busca os mapas de uma campanha no Postgres.
+ */
+export async function fetchCampaignMapsRemote(campaignId: string): Promise<TacticalMapData[]> {
+  if (!isSupabaseConfigured || !supabase || !campaignId) return [];
+
+  const { data, error } = await supabase
+    .from('maps')
+    .select('id, campaign_id, name, image_url, data, updated_at')
+    .eq('campaign_id', campaignId)
+    .order('updated_at', { ascending: false });
+
+  if (error || !data) return [];
+
+  return data.map((row) => {
+    const raw = (row.data ?? {}) as Partial<TacticalMapData>;
+    return {
+      id: row.id,
+      campaignId: row.campaign_id,
+      name: row.name || raw.name || 'Mapa Tático',
+      imageUrl: row.image_url || raw.imageUrl,
+      width: raw.width ?? 1600,
+      height: raw.height ?? 1000,
+      gridEnabled: raw.gridEnabled ?? true,
+      gridSize: raw.gridSize ?? 64,
+      gridOffsetX: raw.gridOffsetX ?? 0,
+      gridOffsetY: raw.gridOffsetY ?? 0,
+      gridOpacity: raw.gridOpacity ?? 0.3,
+      gridColor: raw.gridColor ?? '#FFFFFF',
+      snapToGrid: raw.snapToGrid ?? true,
+      fogEnabled: raw.fogEnabled ?? false,
+      tokens: Array.isArray(raw.tokens) ? raw.tokens : [],
+      drawings: Array.isArray(raw.drawings) ? raw.drawings : [],
+      updatedAt: row.updated_at ? new Date(row.updated_at).getTime() : Date.now(),
+    };
+  });
+}

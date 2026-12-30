@@ -6,7 +6,16 @@ import {
   toIsoTimestamp,
 } from './characterSyncMeta';
 import { normalizeInspiration } from './dnd5e';
-import { buildSyncPayload, getSocket } from './socket';
+import { buildSyncPayload } from './socket';
+import { isSupabaseConfigured } from '../services/supabase/client';
+import { broadcastToTable } from '../services/supabase/realtime';
+import { deleteAssets, uploadAsset } from '../services/supabase/storage';
+import {
+  fetchCharacterRemote,
+  upsertCharacterRemote,
+  type CharacterStoragePaths,
+} from '../services/supabase/sync';
+import { assetUrl } from '../utils/api';
 import type { AbilityKey, Character, Note, ProficiencyLevel } from '../types';
 
 export interface ServerCharacterPayload {
@@ -20,6 +29,9 @@ export interface ServerCharacterPayload {
   background?: string;
   avatarColor?: string;
   avatarUrl?: string;
+  tokenUrl?: string;
+  portraitUrl?: string;
+  organizationSymbolUrl?: string;
   pdfSheetUrl?: string;
   pdfSheetFileName?: string;
   inspiration?: number | boolean;
@@ -76,42 +88,17 @@ export async function uploadCharacterAvatarToServer(
     : blob.type.includes('jpeg') || blob.type.includes('jpg')
       ? 'jpg'
       : 'png';
-  const formData = new FormData();
-  formData.append('file', blob, `avatar-${character.id}.${ext}`);
-  formData.append('campaignId', character.campaignId);
-  formData.append('name', character.name);
-
-  const res = await fetch(`/api/characters/${encodeURIComponent(character.id)}/avatar`, {
-    method: 'POST',
-    body: formData,
-  });
-  if (!res.ok) return null;
-  const data = (await res.json().catch(() => null)) as { ok?: boolean; avatarUrl?: string } | null;
-  return data?.ok && data.avatarUrl ? data.avatarUrl : null;
-}
-
-async function uploadCharacterPdfBlobToServer(
-  character: Character,
-  blob: Blob,
-  fileName: string,
-): Promise<string | null> {
-  const formData = new FormData();
-  formData.append('file', blob, fileName || `${character.name}.pdf`);
-  formData.append('campaignId', character.campaignId);
-  formData.append('name', character.name);
-
-  const res = await fetch(`/api/characters/${encodeURIComponent(character.id)}/pdf`, {
-    method: 'POST',
-    body: formData,
-  });
-  if (!res.ok) return null;
-  const data = (await res.json().catch(() => null)) as { ok?: boolean; pdfSheetUrl?: string } | null;
-  return data?.ok && data.pdfSheetUrl ? data.pdfSheetUrl : null;
+  const uploaded = await uploadAsset('avatars', blob, `avatar-${character.id}.${ext}`);
+  if (!uploaded) return null;
+  if (character.avatarUrl && character.avatarUrl !== uploaded.url) {
+    await deleteAssets([character.avatarUrl]);
+  }
+  return uploaded.url;
 }
 
 async function cacheRemoteAssetToIndexedDb(url: string, blobId: string): Promise<string | null> {
   try {
-    const res = await fetch(url);
+    const res = await fetch(assetUrl(url));
     if (!res.ok) return null;
     const blob = await res.blob();
     if (!blob.size) return null;
@@ -121,53 +108,9 @@ async function cacheRemoteAssetToIndexedDb(url: string, blobId: string): Promise
   }
 }
 
-export function buildStructuredServerCharacter(character: Character, campaignId: string) {
-  return {
-    id: character.id,
-    campaignId,
-    name: character.name,
-    race: character.race,
-    className: character.className,
-    subclass: character.subclass,
-    level: character.level,
-    background: character.background,
-    avatarColor: character.avatarColor,
-    avatarUrl: character.avatarUrl ?? '',
-    pdfSheetUrl: character.pdfSheetUrl ?? '',
-    pdfSheetFileName: character.pdfSheetFileName ?? '',
-    inspiration: normalizeInspiration(character.inspiration),
-    abilities: character.abilities,
-    customProficiencyBonus: character.customProficiencyBonus ?? null,
-    savingThrowProficiencies: character.savingThrowProficiencies,
-    savingThrowOverrides: character.savingThrowOverrides ?? {},
-    skills: character.skills,
-    skillOverrides: character.skillOverrides ?? {},
-    hpCurrent: character.hpCurrent,
-    hpMax: character.hpMax,
-    hpTemp: character.hpTemp,
-    armorClass: character.armorClass,
-    initiativeBonus: character.initiativeBonus ?? 0,
-    speed: character.speed,
-    hitDice: character.hitDice,
-    hitDiceRemaining: character.hitDiceRemaining,
-    deathSaves: character.deathSaves,
-    conditions: character.conditions,
-    attacks: character.attacks,
-    spellcastingAbility: character.spellcastingAbility,
-    spellSlots: character.spellSlots,
-    spells: character.spells,
-    currency: character.currency,
-    inventory: character.inventory,
-    traits: character.traits,
-    proficienciesAndLanguages: character.proficienciesAndLanguages,
-    updatedAt: character.updatedAt,
-    updatedAtIso: toIsoTimestamp(character.updatedAt),
-  };
-}
-
 /**
- * Envia a ficha local (incluindo anotações + binários pendentes de avatar/PDF via multipart)
- * para o servidor da campanha, preservando o mesmo `character.id` (zero Base64).
+ * Envia a ficha local (incluindo anotações + binários pendentes de avatar/PDF para o Supabase Storage)
+ * para o Postgres da campanha, preservando o mesmo `character.id` (zero Base64).
  */
 export async function pushCharacterToServer(
   campaignId: string,
@@ -177,37 +120,44 @@ export async function pushCharacterToServer(
   const meta = getCharacterSyncMeta(localChar.id);
   let nextAvatarUrl = localChar.avatarUrl;
   let nextPdfUrl = localChar.pdfSheetUrl;
+  const storagePaths: CharacterStoragePaths = {};
 
-  // 1. Reenvia binário de avatar do IndexedDB se alterado offline ou ainda não enviado
+  // 1. Reenvia binário de avatar do IndexedDB para Storage se alterado offline ou ainda não enviado
   if (localChar.avatarBlobId && (meta.pendingAvatarSync || !nextAvatarUrl)) {
     const avatarRec = await db.blobs.get(localChar.avatarBlobId);
     if (avatarRec?.data) {
-      const uploaded = await uploadCharacterAvatarToServer(
-        { ...localChar, campaignId },
-        avatarRec.data,
-      );
-      if (uploaded) nextAvatarUrl = uploaded;
+      const uploaded = await uploadAsset('avatars', avatarRec.data, `avatar-${localChar.id}.png`);
+      if (uploaded) {
+        if (nextAvatarUrl && nextAvatarUrl !== uploaded.url) {
+          await deleteAssets([nextAvatarUrl]);
+        }
+        nextAvatarUrl = uploaded.url;
+        storagePaths.avatarPath = uploaded.path;
+      }
     }
   }
 
-  // 2. Reenvia binário de PDF do IndexedDB se editado offline ou ainda não enviado
+  // 2. Reenvia binário de PDF do IndexedDB para Storage se editado offline ou ainda não enviado
   if (localChar.pdfSheetBlobId && (meta.pendingPdfSync || !nextPdfUrl)) {
     const pdfRec = await db.blobs.get(localChar.pdfSheetBlobId);
     if (pdfRec?.data) {
-      const uploaded = await uploadCharacterPdfBlobToServer(
-        { ...localChar, campaignId },
+      const uploaded = await uploadAsset(
+        'sheets',
         pdfRec.data,
         localChar.pdfSheetFileName || `${localChar.name}.pdf`,
       );
-      if (uploaded) nextPdfUrl = uploaded;
+      if (uploaded) {
+        if (nextPdfUrl && nextPdfUrl !== uploaded.url) {
+          await deleteAssets([nextPdfUrl]);
+        }
+        nextPdfUrl = uploaded.url;
+        storagePaths.pdfSheetPath = uploaded.path;
+      }
     }
   }
 
   // 3. Coleta anotações do jogador vinculadas a esta ficha
-  const playerNotes = await db.notes
-    .where('characterId')
-    .equals(localChar.id)
-    .toArray();
+  const playerNotes = await db.notes.where('characterId').equals(localChar.id).toArray();
 
   const updatedChar: Character = {
     ...localChar,
@@ -218,23 +168,15 @@ export async function pushCharacterToServer(
     updatedAt: localChar.updatedAt || Date.now(),
   };
 
-  // 4. Upsert estruturado no servidor (zero Base64)
-  const res = await fetch(`/api/campaigns/${encodeURIComponent(campaignId)}/characters/sync`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      character: buildStructuredServerCharacter(updatedChar, campaignId),
-      notes: playerNotes.map((n) => ({ ...n, campaignId })),
-    }),
+  // 4. Upsert estruturado no Postgres (zero Base64)
+  const remoteRes = await upsertCharacterRemote({
+    campaignId,
+    character: updatedChar,
+    notes: playerNotes.map((n) => ({ ...n, campaignId })),
+    storagePaths,
   });
 
-  if (!res.ok) {
-    const errBody = (await res.json().catch(() => null)) as { error?: string } | null;
-    throw new Error(errBody?.error || `Erro ao sincronizar ficha (HTTP ${res.status}).`);
-  }
-
-  const data = (await res.json()) as { ok: boolean; character?: ServerCharacterPayload };
-  const syncedAtIso = toIsoTimestamp(data.character?.updatedAtIso ?? updatedChar.updatedAt);
+  const syncedAtIso = toIsoTimestamp(remoteRes?.updatedAtIso ?? updatedChar.updatedAt);
 
   // 5. Atualiza espelho offline no IndexedDB + metadados de sincronização
   await db.characters.put(updatedChar);
@@ -243,24 +185,20 @@ export async function pushCharacterToServer(
   }
   markCharacterSynced(updatedChar.id, campaignId, syncedAtIso);
 
-  // 6. Notifica Escudo do Mestre / Iniciativa / Mapa em tempo real via Socket.io
+  // 6. Notifica Escudo do Mestre / Iniciativa / Mapa em tempo real via Supabase Realtime
   if (roomCode) {
-    const socket = getSocket();
-    if (socket.connected) {
-      const syncPayload = await buildSyncPayload(updatedChar);
-      socket.emit('player:sync-character', {
-        roomCode,
-        campaignId,
-        character: syncPayload,
-      });
-    }
+    const syncPayload = await buildSyncPayload(updatedChar);
+    await broadcastToTable(roomCode, 'player:sync-character', {
+      campaignId,
+      character: syncPayload,
+    });
   }
 
   return updatedChar;
 }
 
 /**
- * Aplica a versão do servidor no espelho offline local (IndexedDB + cache de avatar/PDF).
+ * Aplica a versão do Supabase no espelho offline local (IndexedDB + cache de avatar/PDF).
  */
 export async function pullCharacterFromServer(
   campaignId: string,
@@ -296,6 +234,10 @@ export async function pullCharacterFromServer(
     background: serverChar.background ?? existingLocal?.background,
     avatarBlobId,
     avatarUrl: serverChar.avatarUrl || existingLocal?.avatarUrl,
+    tokenUrl: serverChar.tokenUrl || existingLocal?.tokenUrl,
+    portraitUrl: serverChar.portraitUrl || existingLocal?.portraitUrl,
+    organizationSymbolUrl:
+      serverChar.organizationSymbolUrl || existingLocal?.organizationSymbolUrl,
     avatarColor: serverChar.avatarColor ?? existingLocal?.avatarColor ?? '#C99A3E',
     inspiration: normalizeInspiration(
       serverChar.inspiration !== undefined ? serverChar.inspiration : existingLocal?.inspiration,
@@ -362,10 +304,10 @@ export async function pullCharacterFromServer(
 }
 
 /**
- * Reconciliação inteligente 3-way (Local vs Servidor vs lastSyncedAt):
- * - Servidor não possui a ficha -> Push local -> servidor.
- * - Caso A: Local editado offline e servidor inalterado -> Push local -> servidor.
- * - Caso B: Servidor mais novo e local sem alterações pendentes -> Pull servidor -> local.
+ * Reconciliação inteligente 3-way (Local vs Supabase vs lastSyncedAt):
+ * - Supabase não possui a ficha -> Push local -> Supabase.
+ * - Caso A: Local editado offline e Supabase inalterado -> Push local -> Supabase.
+ * - Caso B: Supabase mais novo e local sem alterações pendentes -> Pull Supabase -> local.
  * - Caso C: Ambos alterados após lastSyncedAt -> Retorna `conflict` para escolha do jogador.
  */
 export async function syncCharacterWithServer(
@@ -373,7 +315,7 @@ export async function syncCharacterWithServer(
   localChar: Character,
   roomCode?: string | null,
 ): Promise<SyncResult> {
-  if (!campaignId) {
+  if (!campaignId || !isSupabaseConfigured) {
     return { status: 'offline', character: localChar };
   }
 
@@ -381,20 +323,15 @@ export async function syncCharacterWithServer(
 
   let serverChar: ServerCharacterPayload | null = null;
   try {
-    const res = await fetch(`/api/characters/${encodeURIComponent(localChar.id)}`);
-    if (res.status === 404) {
-      serverChar = null;
-    } else if (!res.ok) {
-      return { status: 'offline', character: localChar };
-    } else {
-      const data = (await res.json()) as { ok?: boolean; character?: ServerCharacterPayload };
-      serverChar = data.ok && data.character ? data.character : null;
+    const remote = await fetchCharacterRemote(localChar.id);
+    if (remote) {
+      serverChar = remote.character as unknown as ServerCharacterPayload;
     }
   } catch {
     return { status: 'offline', character: localChar };
   }
 
-  // Servidor ainda não tem esta ficha -> envia do dispositivo local
+  // Supabase ainda não tem esta ficha -> envia do dispositivo local
   if (!serverChar) {
     const pushed = await pushCharacterToServer(campaignId, localChar, roomCode);
     return { status: 'pushed', character: pushed };
@@ -422,13 +359,13 @@ export async function syncCharacterWithServer(
     };
   }
 
-  // Caso A: Alterações locais pendentes -> Push local -> servidor
+  // Caso A: Alterações locais pendentes -> Push local -> Supabase
   if (localChanged || !meta.linkedCampaignIds.includes(campaignId)) {
     const pushed = await pushCharacterToServer(campaignId, localChar, roomCode);
     return { status: 'pushed', character: pushed };
   }
 
-  // Caso B: Servidor mais recente e local limpo -> Pull servidor -> local
+  // Caso B: Supabase mais recente e local limpo -> Pull Supabase -> local
   if (serverChanged) {
     const pulled = await pullCharacterFromServer(campaignId, serverChar, localChar);
     return { status: 'pulled', character: pulled };

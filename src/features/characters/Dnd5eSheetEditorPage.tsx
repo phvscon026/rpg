@@ -1,4 +1,7 @@
 import { generateUUID } from '../../utils/uuid';
+import { assetUrl } from '../../utils/api';
+import { deleteAssets, uploadAsset } from '../../services/supabase/storage';
+import { upsertCharacterRemote } from '../../services/supabase/sync';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -90,9 +93,10 @@ export function Dnd5eSheetEditorPage() {
   const symbolBlobUrl = useBlobUrl(character?.organizationSymbolBlobId);
   const tokenBlobUrl = useBlobUrl(character?.tokenBlobId ?? character?.avatarBlobId);
 
-  const portraitSrc = portraitBlobUrl || character?.portraitUrl || null;
-  const symbolSrc = symbolBlobUrl || character?.organizationSymbolUrl || null;
-  const tokenSrc = tokenBlobUrl || character?.tokenUrl || character?.avatarUrl || null;
+  const portraitSrc = portraitBlobUrl || assetUrl(character?.portraitUrl) || null;
+  const symbolSrc = symbolBlobUrl || assetUrl(character?.organizationSymbolUrl) || null;
+  const tokenSrc =
+    tokenBlobUrl || assetUrl(character?.tokenUrl || character?.avatarUrl) || null;
 
   function showToast(msg: string) {
     setToast(msg);
@@ -150,13 +154,10 @@ export function Dnd5eSheetEditorPage() {
       };
       await db.characters.put(normalized);
 
-      // Envia dados estruturados ao servidor local (zero Base64)
-      const { avatarBlobId: _a, tokenBlobId: _t, portraitBlobId: _p, organizationSymbolBlobId: _s, pdfSheetBlobId: _pdf, ...rest } =
-        normalized;
-      await fetch(`/api/characters/${encodeURIComponent(normalized.id)}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(rest),
+      // Envia dados estruturados ao Supabase (zero Base64)
+      await upsertCharacterRemote({
+        campaignId: normalized.campaignId,
+        character: normalized,
       }).catch(() => {});
 
       setSavedBadge(true);
@@ -186,17 +187,12 @@ export function Dnd5eSheetEditorPage() {
     let url = kind === 'symbol' ? character.organizationSymbolUrl : character.portraitUrl;
 
     try {
-      const formData = new FormData();
-      formData.append('file', file, file.name);
-      formData.append('campaignId', character.campaignId);
-      formData.append('name', character.name);
-      const res = await fetch(
-        `/api/characters/${encodeURIComponent(character.id)}/asset?kind=${kind}`,
-        { method: 'POST', body: formData },
-      );
-      if (res.ok) {
-        const data = (await res.json()) as { ok?: boolean; url?: string };
-        if (data.ok && data.url) url = data.url;
+      const uploaded = await uploadAsset('avatars', file, `${kind}-${character.id}-${file.name}`);
+      if (uploaded) {
+        if (url && url !== uploaded.url) {
+          await deleteAssets([url]);
+        }
+        url = uploaded.url;
       }
     } catch {
       // Offline — segue com IndexedDB

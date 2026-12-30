@@ -1,5 +1,3 @@
-import { io, type Socket } from 'socket.io-client';
-import { db } from '../db/database';
 import { normalizeInspiration } from './dnd5e';
 import type { AbilityKey, Character, ConditionName, ProficiencyLevel } from '../types';
 
@@ -21,7 +19,8 @@ export interface SyncedCharacterPayload {
   skills?: Record<string, ProficiencyLevel>;
   skillOverrides?: Record<string, number>;
   avatarColor: string;
-  avatarDataUrl?: string;
+  /** URL pública do avatar/token no Supabase Storage (nunca Base64) */
+  avatarUrl?: string;
 }
 
 export interface RoomPlayerEntry {
@@ -38,68 +37,7 @@ export interface SessionLeavePayload {
   characterId?: string | null;
 }
 
-let socketInstance: Socket | null = null;
-
-export function getSocket(): Socket {
-  if (!socketInstance) {
-    socketInstance = io({
-      path: '/socket.io',
-      autoConnect: true,
-      reconnection: true,
-      reconnectionAttempts: Infinity,
-      reconnectionDelay: 1000,
-    });
-  }
-  return socketInstance;
-}
-
-export function emitSessionLeave(payload: SessionLeavePayload): void {
-  if (!payload.roomCode && !payload.characterId) return;
-  const socket = getSocket();
-  if (socket.connected) {
-    socket.emit('session:leave', {
-      roomCode: payload.roomCode ?? undefined,
-      campaignId: payload.campaignId ?? undefined,
-      characterId: payload.characterId ?? undefined,
-    });
-  }
-}
-
-export function sendBeaconSessionLeave(payload: SessionLeavePayload): void {
-  if (!payload.roomCode && !payload.characterId) return;
-  const socket = getSocket();
-  const body = JSON.stringify({
-    roomCode: payload.roomCode ?? undefined,
-    campaignId: payload.campaignId ?? undefined,
-    characterId: payload.characterId ?? undefined,
-    socketId: socket.id ?? undefined,
-  });
-
-  if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
-    const blob = new Blob([body], { type: 'application/json' });
-    navigator.sendBeacon('/api/sessions/leave', blob);
-  }
-  emitSessionLeave(payload);
-}
-
-async function blobToDataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-    reader.onerror = reject;
-    reader.readAsDataURL(blob);
-  });
-}
-
 export async function buildSyncPayload(character: Character): Promise<SyncedCharacterPayload> {
-  let avatarDataUrl: string | undefined;
-  if (character.avatarBlobId) {
-    const rec = await db.blobs.get(character.avatarBlobId);
-    if (rec && rec.data.size <= 1_500_000) {
-      avatarDataUrl = await blobToDataUrl(rec.data);
-    }
-  }
-
   return {
     id: character.id,
     name: character.name,
@@ -118,6 +56,6 @@ export async function buildSyncPayload(character: Character): Promise<SyncedChar
     skills: character.skills,
     skillOverrides: character.skillOverrides,
     avatarColor: character.avatarColor,
-    avatarDataUrl,
+    avatarUrl: character.tokenUrl || character.avatarUrl || undefined,
   };
 }

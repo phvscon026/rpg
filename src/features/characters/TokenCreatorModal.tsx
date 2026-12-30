@@ -10,6 +10,11 @@ import {
 } from 'lucide-react';
 import { db, saveBlob } from '../../db/database';
 import { postTableMessage } from '../../lib/broadcast';
+import { broadcastToTable } from '../../services/supabase/realtime';
+import { deleteAssets, uploadAsset } from '../../services/supabase/storage';
+import { upsertCharacterRemote, upsertMapRemote } from '../../services/supabase/sync';
+import { useSessionStore } from '../../stores/useSessionStore';
+import { assetUrl } from '../../utils/api';
 import type { Character, TokenSize } from '../../types';
 
 interface TokenCreatorModalProps {
@@ -94,7 +99,7 @@ export function TokenCreatorModal({
         imageObjRef.current = img;
         setImageLoaded(true);
       };
-      img.src = character.tokenUrl || character.avatarUrl || '';
+      img.src = assetUrl(character.tokenUrl || character.avatarUrl);
     }
 
     return () => {
@@ -206,25 +211,17 @@ export function TokenCreatorModal({
       const tokenBlobId = `token-${character.id}`;
       await saveBlob(pngBlob, tokenBlobId);
 
-      // 2. Envia PNG físico via multipart para ./data/uploads/tokens/ (zero Base64 no JSON)
+      // 2. Envia PNG físico para Supabase Storage (`tokens/`, zero Base64 no banco)
       let tokenUrl = character.tokenUrl;
+      let tokenPath: string | undefined;
       try {
-        const formData = new FormData();
-        formData.append('file', pngBlob, `token-${character.id}.png`);
-        formData.append('campaignId', character.campaignId);
-        formData.append('name', character.name);
-        formData.append('tokenSize', tokenSize);
-        formData.append('borderColor', borderColor);
-
-        const res = await fetch(`/api/characters/${encodeURIComponent(character.id)}/token`, {
-          method: 'POST',
-          body: formData,
-        });
-        if (res.ok) {
-          const data = (await res.json()) as { ok?: boolean; tokenUrl?: string };
-          if (data.ok && data.tokenUrl) {
-            tokenUrl = data.tokenUrl;
+        const uploaded = await uploadAsset('tokens', pngBlob, `token-${character.id}.png`);
+        if (uploaded) {
+          if (character.tokenUrl && character.tokenUrl !== uploaded.url) {
+            await deleteAssets([character.tokenUrl]);
           }
+          tokenUrl = uploaded.url;
+          tokenPath = uploaded.path;
         }
       } catch {
         // Offline — segue normalmente com IndexedDB
@@ -239,8 +236,14 @@ export function TokenCreatorModal({
         updatedAt: Date.now(),
       };
       await db.characters.put(updated);
+      await upsertCharacterRemote({
+        campaignId: updated.campaignId,
+        character: updated,
+        storagePaths: tokenPath ? { tokenPath } : undefined,
+      }).catch(() => {});
 
       // 3. Atualiza automaticamente tokens desse personagem já posicionados nos mapas da campanha
+      const roomCode = useSessionStore.getState().roomCode;
       const campMaps = await db.maps.where('campaignId').equals(character.campaignId).toArray();
       for (const m of campMaps) {
         if (!m.tokens.some((t) => t.sourceId === character.id)) continue;
@@ -262,6 +265,13 @@ export function TokenCreatorModal({
         };
         await db.maps.put(updatedMap);
         postTableMessage({ type: 'MAP_STATE', map: updatedMap });
+        void upsertMapRemote(updatedMap);
+        if (roomCode) {
+          void broadcastToTable(roomCode, 'map:updated', {
+            campaignId: character.campaignId,
+            map: updatedMap,
+          });
+        }
       }
 
       onSaved(updated);

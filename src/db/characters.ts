@@ -5,8 +5,16 @@ import {
   removeCharacterSyncMeta,
   updateCharacterSyncMeta,
 } from '../lib/characterSyncMeta';
-import { getSessionAuthHeaders } from '../stores/useSessionStore';
+import { broadcastToTable } from '../services/supabase/realtime';
+import { removeCharacterAsGm } from '../services/supabase/sessions';
+import { deleteAssets, uploadAsset } from '../services/supabase/storage';
+import {
+  deleteCharactersRemote,
+  removeCharacterPdfRemote,
+  upsertCharacterRemote,
+} from '../services/supabase/sync';
 import { useCombatStore } from '../stores/useCombatStore';
+import { useSessionStore } from '../stores/useSessionStore';
 import type { Character } from '../types';
 
 async function isBlobReferencedByOthers(blobId: string, ignoreCharacterId: string): Promise<boolean> {
@@ -21,7 +29,11 @@ async function isBlobReferencedByOthers(blobId: string, ignoreCharacterId: strin
     chars.some(
       (c) =>
         c.id !== ignoreCharacterId &&
-        (c.avatarBlobId === blobId || c.pdfSheetBlobId === blobId),
+        (c.avatarBlobId === blobId ||
+          c.tokenBlobId === blobId ||
+          c.portraitBlobId === blobId ||
+          c.organizationSymbolBlobId === blobId ||
+          c.pdfSheetBlobId === blobId),
     )
   ) {
     return true;
@@ -50,25 +62,19 @@ export async function saveCharacterPdfSheet(
   const blobId = character.pdfSheetBlobId ?? `char-pdf-${character.id}`;
   await saveBlob(pdfBlob, blobId);
 
-  // 2. Quando online, envia via multipart/form-data (multer) para ./data/uploads/sheets/
+  // 2. Quando online, envia o PDF para Supabase Storage (`sheets/`) e apaga o antigo se houver
   let pdfSheetUrl = character.pdfSheetUrl;
+  let pdfSheetPath: string | undefined;
   let syncedOnline = false;
   try {
-    const formData = new FormData();
-    formData.append('file', pdfBlob, fileName);
-    formData.append('campaignId', character.campaignId);
-    formData.append('name', character.name);
-
-    const res = await fetch(`/api/characters/${encodeURIComponent(character.id)}/pdf`, {
-      method: 'POST',
-      body: formData,
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { ok: boolean; pdfSheetUrl?: string };
-      if (data.ok && data.pdfSheetUrl) {
-        pdfSheetUrl = data.pdfSheetUrl;
-        syncedOnline = true;
+    const uploaded = await uploadAsset('sheets', pdfBlob, fileName);
+    if (uploaded) {
+      if (character.pdfSheetUrl && character.pdfSheetUrl !== uploaded.url) {
+        await deleteAssets([character.pdfSheetUrl]);
       }
+      pdfSheetUrl = uploaded.url;
+      pdfSheetPath = uploaded.path;
+      syncedOnline = true;
     }
   } catch {
     // Modo offline — segue normalmente com IndexedDB
@@ -84,6 +90,11 @@ export async function saveCharacterPdfSheet(
   await db.characters.put(updated);
 
   if (syncedOnline) {
+    await upsertCharacterRemote({
+      campaignId: updated.campaignId,
+      character: updated,
+      storagePaths: pdfSheetPath ? { pdfSheetPath } : undefined,
+    }).catch(() => {});
     updateCharacterSyncMeta(updated.id, { pendingPdfSync: false });
   } else {
     markCharacterPendingSync(updated.id, { pdf: true });
@@ -93,9 +104,10 @@ export async function saveCharacterPdfSheet(
 
 export async function removeCharacterPdfSheet(character: Character): Promise<Character> {
   try {
-    await fetch(`/api/characters/${encodeURIComponent(character.id)}/pdf`, {
-      method: 'DELETE',
-    });
+    await removeCharacterPdfRemote(character.id);
+    if (character.pdfSheetUrl) {
+      await deleteAssets([character.pdfSheetUrl]);
+    }
   } catch {
     // Offline — ignora
   }
@@ -172,21 +184,27 @@ export async function deleteCharacterComplete(character: Character): Promise<{
   deletedId: string;
   remainingCharacters: Character[];
 }> {
-  // 1. Notifica backend (limpa disco + emite character:deleted via Socket.io)
+  const { roomCode } = useSessionStore.getState();
+
+  // 1. Remove no Postgres + Storage
   try {
-    const res = await fetch(
-      `/api/characters/${encodeURIComponent(character.id)}?campaignId=${encodeURIComponent(character.campaignId)}`,
-      { method: 'DELETE' },
-    );
-    if (!res.ok && res.status !== 404) {
-      const body = (await res.json().catch(() => null)) as { error?: string } | null;
-      throw new Error(body?.error || `Erro ao excluir ficha no servidor (HTTP ${res.status}).`);
-    }
-  } catch (err) {
-    // Se rede offline (TypeError), prossegue localmente
-    if (!(err instanceof TypeError)) {
-      throw err;
-    }
+    await deleteCharactersRemote([character.id]);
+    await deleteAssets([
+      character.avatarUrl,
+      character.tokenUrl,
+      character.portraitUrl,
+      character.organizationSymbolUrl,
+      character.pdfSheetUrl,
+    ]);
+  } catch {
+    // Offline — prossegue localmente
+  }
+
+  if (roomCode) {
+    await broadcastToTable(roomCode, 'campaign:character-removed', {
+      campaignId: character.campaignId,
+      characterId: character.id,
+    });
   }
 
   // 2. Limpa IndexedDB local (ficha, notas, blobs exclusivos, tokens e iniciativa)
@@ -205,8 +223,8 @@ export async function deleteCharacterComplete(character: Character): Promise<{
 
 /**
  * Ação do Mestre: remove um jogador e seu personagem da campanha.
- * Chama DELETE /api/campaigns/:campaignId/characters/:characterId (que limpa disco,
- * desconecta o jogador com `session:kicked` e notifica /mesa) e purga o IndexedDB local.
+ * Chama RPC `remove_character_as_gm` (que valida gm_token e apaga Storage),
+ * dispara `session:kicked` + `campaign:character-removed` via Realtime e purga o IndexedDB local.
  */
 export async function removePlayerFromCampaignComplete(
   campaignId: string,
@@ -215,62 +233,65 @@ export async function removePlayerFromCampaignComplete(
   deletedFiles: string[];
   kickedSockets: number;
 }> {
+  const { roomCode, gmToken } = useSessionStore.getState();
   let deletedFiles: string[] = [];
-  let kickedSockets = 0;
 
-  try {
-    const res = await fetch(
-      `/api/campaigns/${encodeURIComponent(campaignId)}/characters/${encodeURIComponent(characterId)}`,
-      { method: 'DELETE', headers: getSessionAuthHeaders() },
-    );
-    if (!res.ok && res.status !== 404) {
-      const body = (await res.json().catch(() => null)) as { error?: string } | null;
-      throw new Error(body?.error || `Erro ao remover jogador da campanha (HTTP ${res.status}).`);
-    }
-    if (res.ok) {
-      const data = (await res.json().catch(() => null)) as {
-        deletedFiles?: string[];
-        kickedSockets?: number;
-      } | null;
-      deletedFiles = data?.deletedFiles ?? [];
-      kickedSockets = data?.kickedSockets ?? 0;
-    }
-  } catch (err) {
-    if (!(err instanceof TypeError)) {
-      throw err;
+  if (gmToken) {
+    try {
+      const res = await removeCharacterAsGm({ campaignId, characterId, gmToken });
+      deletedFiles = res.deletedFiles;
+    } catch {
+      // Fallback caso o personagem não esteja salvo no Postgres ainda
     }
   }
 
+  if (roomCode) {
+    await broadcastToTable(roomCode, 'session:kicked', {
+      campaignId,
+      characterId,
+      reason: 'Você e seu personagem foram removidos desta campanha pelo Mestre.',
+    });
+    await broadcastToTable(roomCode, 'campaign:character-removed', {
+      campaignId,
+      characterId,
+    });
+  }
+
   await purgeCharacterLocally(campaignId, characterId);
-  return { deletedFiles, kickedSockets };
+  return { deletedFiles, kickedSockets: roomCode ? 1 : 0 };
 }
 
 /**
- * Exclui 1 ou várias fichas (Online via /api/characters/batch-delete + Offline IndexedDB/localStorage).
+ * Exclui 1 ou várias fichas (Online via Postgres + Storage + Offline IndexedDB).
  */
 export async function deleteCharactersBatchComplete(targets: Character[]): Promise<{
   deletedIds: string[];
 }> {
   if (targets.length === 0) return { deletedIds: [] };
   const ids = targets.map((c) => c.id);
+  const { roomCode } = useSessionStore.getState();
 
   try {
-    const res = await fetch('/api/characters/batch-delete', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids }),
-    });
-    if (!res.ok && res.status !== 404) {
-      const body = (await res.json().catch(() => null)) as { error?: string } | null;
-      throw new Error(body?.error || `Erro ao excluir fichas no servidor (HTTP ${res.status}).`);
-    }
-  } catch (err) {
-    if (!(err instanceof TypeError)) {
-      throw err;
-    }
+    await deleteCharactersRemote(ids);
+    const urls = targets.flatMap((c) => [
+      c.avatarUrl,
+      c.tokenUrl,
+      c.portraitUrl,
+      c.organizationSymbolUrl,
+      c.pdfSheetUrl,
+    ]);
+    await deleteAssets(urls);
+  } catch {
+    // Offline — prossegue localmente
   }
 
   for (const ch of targets) {
+    if (roomCode) {
+      await broadcastToTable(roomCode, 'campaign:character-removed', {
+        campaignId: ch.campaignId,
+        characterId: ch.id,
+      });
+    }
     await purgeCharacterLocally(ch.campaignId, ch.id);
   }
 
