@@ -6,11 +6,13 @@ type ButtonSize = 'sm' | 'md' | 'lg';
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   size?: ButtonSize;
+  /** 'dark' (padrão) para as telas de mesa imersivas; 'light' para o hub claro. */
+  tone?: 'dark' | 'light';
   icon?: ReactNode;
   fullWidth?: boolean;
 }
 
-const variantClasses: Record<ButtonVariant, string> = {
+const darkVariantClasses: Record<ButtonVariant, string> = {
   primary:
     'bg-brass text-canvas hover:bg-brass-hover active:scale-[0.98] font-semibold border border-brass',
   secondary:
@@ -23,6 +25,19 @@ const variantClasses: Record<ButtonVariant, string> = {
     'bg-verdigris text-ink hover:bg-verdigris-hover active:scale-[0.98] border border-verdigris font-semibold',
 };
 
+const lightVariantClasses: Record<ButtonVariant, string> = {
+  primary:
+    'bg-brass text-canvas hover:bg-brass-hover active:scale-[0.98] font-semibold border border-brass',
+  secondary:
+    'bg-[#FFFFFF] text-[#111111] hover:bg-[#F5F5F5] active:scale-[0.98] border border-[#C4C4C4] font-medium',
+  ghost:
+    'bg-transparent text-[#555555] hover:bg-[#F5F5F5] hover:text-[#111111] border border-transparent',
+  danger:
+    'bg-[#D93025] text-[#FFFFFF] hover:bg-[#B91C1C] active:scale-[0.98] border border-[#D93025] font-semibold',
+  success:
+    'bg-verdigris text-[#FFFFFF] hover:bg-verdigris-hover active:scale-[0.98] border border-verdigris font-semibold',
+};
+
 const sizeClasses: Record<ButtonSize, string> = {
   sm: 'h-8 px-3 text-xs rounded-md gap-1.5',
   md: 'h-10 px-4 text-sm rounded-lg gap-2',
@@ -32,6 +47,7 @@ const sizeClasses: Record<ButtonSize, string> = {
 export function Button({
   variant = 'secondary',
   size = 'md',
+  tone = 'dark',
   icon,
   fullWidth = false,
   className = '',
@@ -39,6 +55,9 @@ export function Button({
   disabled,
   ...props
 }: ButtonProps) {
+  const variantClasses =
+    tone === 'light' ? lightVariantClasses : darkVariantClasses;
+
   return (
     <button
       disabled={disabled}
