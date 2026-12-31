@@ -274,10 +274,13 @@ export async function setLiveCampaignMapRemote(params: {
     return { activeMapId: params.mapId, isMapLive: params.isLive };
   }
 
+  // Chaves e tipos EXATOS esperados pela RPC public.set_live_campaign_map
+  // (text, text, boolean, text). Nunca enviar `undefined` — PostgREST não
+  // resolve a assinatura e devolve "Could not find the function ...".
   const { data, error } = await supabase.rpc('set_live_campaign_map', {
     p_campaign_id: params.campaignId,
-    p_map_id: params.mapId,
-    p_is_live: params.isLive,
+    p_map_id: params.mapId ?? null,
+    p_is_live: Boolean(params.isLive),
     p_gm_token: params.gmToken ?? null,
   });
 

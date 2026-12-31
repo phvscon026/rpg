@@ -242,35 +242,44 @@ export async function uploadSessionRulebook(params: {
   const id = generateUUID();
   const title = params.file.name.replace(/\.pdf$/i, '').trim() || 'Livro PDF';
 
-  const { data, error } = await client
-    .from('rulebooks')
-    .insert({
-      id,
-      campaign_id: params.campaignId,
-      session_code: params.roomCode,
-      title,
-      file_name: params.file.name,
-      file_url: uploaded.url,
-      file_path: uploaded.path,
-      uploaded_by: params.uploadedBy || 'Jogador',
-    })
-    .select('id, campaign_id, session_code, title, file_name, file_url, file_path, uploaded_by, created_at')
-    .single();
+  const { data, error } = await client.rpc('add_session_rulebook', {
+    p_id: id,
+    p_campaign_id: params.campaignId,
+    p_session_code: params.roomCode,
+    p_title: title,
+    p_file_name: params.file.name,
+    p_file_url: uploaded.url,
+    p_file_path: uploaded.path,
+    p_uploaded_by: params.uploadedBy || 'Jogador',
+  });
 
   if (error || !data) {
+    // Limpa arquivo órfão recém-enviado ao Storage caso a gravação no banco falhe
     await deleteAssets([uploaded.path]);
     throw new Error(error?.message || 'Erro ao salvar metadados do livro PDF.');
   }
 
+  const row = data as {
+    id?: string;
+    campaign_id?: string;
+    session_code?: string;
+    title?: string;
+    file_name?: string;
+    file_url?: string;
+    file_path?: string;
+    uploaded_by?: string;
+    created_at?: string;
+  };
+
   return {
-    id: data.id,
-    code: data.session_code || params.roomCode,
-    campaignId: data.campaign_id,
-    title: data.title,
-    fileName: data.file_name,
-    pdfUrl: data.file_url,
-    filePath: data.file_path,
-    uploadedBy: data.uploaded_by || params.uploadedBy,
-    addedAt: data.created_at ? new Date(data.created_at).getTime() : Date.now(),
+    id: row.id || id,
+    code: row.session_code || params.roomCode,
+    campaignId: row.campaign_id || params.campaignId,
+    title: row.title || title,
+    fileName: row.file_name || params.file.name,
+    pdfUrl: row.file_url || uploaded.url,
+    filePath: row.file_path || uploaded.path,
+    uploadedBy: row.uploaded_by || params.uploadedBy,
+    addedAt: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
   };
 }

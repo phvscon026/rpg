@@ -269,10 +269,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   setGuardNotice: (guardNotice) => set({ guardNotice }),
 }));
 
-export function getSessionAuthHeaders(): Record<string, string> {
-  const { role, gmToken } = useSessionStore.getState();
-  const headers: Record<string, string> = {};
-  if (role) headers['x-session-role'] = role;
-  if (gmToken) headers['x-gm-token'] = gmToken;
-  return headers;
-}
+// AppSec (SEC-19): o helper `getSessionAuthHeaders` (que expunha `x-gm-token`
+// em headers de fetch) foi removido por não ter nenhum chamador no código.
+// Se um dia for necessário enviar o token ao servidor LAN, fazer em um ponto
+// único e explícito, garantindo TLS fora da rede local.

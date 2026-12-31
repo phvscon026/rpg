@@ -91,7 +91,8 @@ const SKILL_FIELD_PATTERNS: Record<string, string[]> = {
 };
 
 async function extractTextFallback(pdfBytes: ArrayBuffer): Promise<string> {
-  // AppSec (SEC-14): desabilita eval no pdf.js (PDFs com JavaScript embutido)
+  // AppSec (SEC-14): pdf.js v6 removeu a execução de JS embutido em PDF
+  // (sem eval/new Function no worker) — worker local via import ?url.
   const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(pdfBytes.slice(0)) });
   const doc = await loadingTask.promise;
   const maxPages = Math.min(doc.numPages, 3);

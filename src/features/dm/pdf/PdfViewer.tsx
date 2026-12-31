@@ -46,7 +46,8 @@ export function PdfViewer({
         }
         const buffer = await record.data.arrayBuffer();
         if (cancelled) return;
-        // AppSec (SEC-14): desabilita eval no pdf.js (PDFs com JavaScript embutido)
+        // AppSec (SEC-14): pdf.js v6 removeu a execução de JS embutido em PDF
+        // (sem eval/new Function no worker) — worker local via import ?url.
         loadingTask = pdfjsLib.getDocument({ data: buffer });
         const loadedDoc = await loadingTask.promise;
         if (cancelled) {

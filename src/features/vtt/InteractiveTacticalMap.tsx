@@ -3,6 +3,7 @@ import { assetUrl } from '../../utils/api';
 import { computeNormalizedWheelZoomFactor } from '../../utils/platform';
 import { canControlToken, sanitizeMapForPlayers, type MapSessionContext } from '../../lib/mapPermissions';
 import { broadcastToTable } from '../../services/supabase/realtime';
+import { isSupabaseConfigured } from '../../services/supabase/client';
 import { uploadAsset } from '../../services/supabase/storage';
 import {
   deleteCampaignMapRemote,
@@ -617,6 +618,17 @@ export function InteractiveTacticalMap({
 
   async function handleToggleBroadcastMap(nextLive: boolean) {
     if (!isGm || !activeMap || broadcastingBusy) return;
+
+    // Com Supabase configurado, a RPC exige gm_token de uma sessão de Mestre
+    // ativa (salvo o fallback de posse via auth.uid()). Se o token não está no
+    // sessionStorage desta aba, orienta o Mestre a reabrir a sessão.
+    if (isSupabaseConfigured && !gmToken) {
+      showMapNotice(
+        'Sessão de Mestre ausente ou expirada nesta aba. Inicie/reabra a sessão como Mestre (código da sala) para Transmitir na Mesa.',
+      );
+      return;
+    }
+
     setBroadcastingBusy(true);
     try {
       await setLiveCampaignMapRemote({
