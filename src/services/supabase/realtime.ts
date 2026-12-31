@@ -23,6 +23,7 @@ export interface TableDiceRollEvent {
 export interface MapActiveChangedEvent {
   campaignId: string;
   activeMapId: string | null;
+  map?: TacticalMapData | null;
 }
 
 export interface MapDeletedEvent {
@@ -309,12 +310,44 @@ export function subscribeTableChannel(params: {
     channel.on(
       'postgres_changes',
       {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'campaigns',
+        filter: `id=eq.${params.campaignId}`,
+      },
+      (change) => {
+        const row = change.new as {
+          id?: string;
+          active_map_id?: string | null;
+        };
+        if (!row?.id) return;
+        params.handlers.onMapActiveChanged?.({
+          campaignId: row.id,
+          activeMapId: row.active_map_id ?? null,
+        });
+      },
+    );
+
+    channel.on(
+      'postgres_changes',
+      {
         event: '*',
         schema: 'public',
         table: 'maps',
         filter: `campaign_id=eq.${params.campaignId}`,
       },
       (change) => {
+        if (change.eventType === 'DELETE') {
+          const oldRow = change.old as { id?: string; campaign_id?: string };
+          if (oldRow?.id) {
+            params.handlers.onMapDeleted?.({
+              campaignId: oldRow.campaign_id || params.campaignId!,
+              deletedMapId: oldRow.id,
+              nextActiveMapId: null,
+            });
+          }
+          return;
+        }
         const row = change.new as {
           id?: string;
           campaign_id?: string;

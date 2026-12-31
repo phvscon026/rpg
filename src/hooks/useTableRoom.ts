@@ -5,7 +5,7 @@ import { purgeCharacterLocally } from '../db/characters';
 import { pushCharacterToServer } from '../lib/bidirectionalSync';
 import { postTableMessage } from '../lib/broadcast';
 import { normalizeInspiration } from '../lib/dnd5e';
-import { canControlToken } from '../lib/mapPermissions';
+import { canControlToken, sanitizeMapForPlayers } from '../lib/mapPermissions';
 import { isPlayerOriginatedUpdate, mergePlayerMapUpdate } from '../lib/mapSync';
 import {
   buildSyncPayload,
@@ -31,6 +31,7 @@ import {
   fetchCampaignCharactersRemote,
   fetchCampaignMapsRemote,
   fetchCampaignRemote,
+  fetchMapByIdRemote,
   upsertCharacterRemote,
 } from '../services/supabase/sync';
 import { useCombatStore } from '../stores/useCombatStore';
@@ -95,6 +96,31 @@ export function useTableRoom(campaignId: string | undefined): TableRoomState {
 
   const controllerRef = useRef<TableChannelController | null>(null);
   const liveUpdatesCacheRef = useRef<Map<string, CharacterLiveUpdatedEvent>>(new Map());
+  const loadedCampaignRef = useRef<Campaign | null>(null);
+  const playerNameRef = useRef<string | null>(playerName);
+  const syncCharacterIntoCombatRef = useRef(syncCharacterIntoCombat);
+  const clearActiveSessionRef = useRef(clearActiveSession);
+  const setKickedNoticeRef = useRef(setKickedNotice);
+
+  useEffect(() => {
+    loadedCampaignRef.current = loadedCampaign;
+  }, [loadedCampaign]);
+
+  useEffect(() => {
+    playerNameRef.current = playerName;
+  }, [playerName]);
+
+  useEffect(() => {
+    syncCharacterIntoCombatRef.current = syncCharacterIntoCombat;
+  }, [syncCharacterIntoCombat]);
+
+  useEffect(() => {
+    clearActiveSessionRef.current = clearActiveSession;
+  }, [clearActiveSession]);
+
+  useEffect(() => {
+    setKickedNoticeRef.current = setKickedNotice;
+  }, [setKickedNotice]);
 
   const liveLocalCampaign = useLiveQuery(
     () => (campaignId ? db.campaigns.get(campaignId) : undefined),
@@ -318,7 +344,7 @@ export function useTableRoom(campaignId: string | undefined): TableRoomState {
           };
 
       await db.characters.put(merged);
-      await syncCharacterIntoCombat(merged);
+      await syncCharacterIntoCombatRef.current(merged);
     }
 
     void (async () => {
@@ -341,11 +367,12 @@ export function useTableRoom(campaignId: string | undefined): TableRoomState {
       } else if (activeCharId) {
         const chosen = await db.characters.get(activeCharId);
         if (cancelled) return;
+        const currentPlayerName = playerNameRef.current;
         const charPayload = chosen
-          ? await buildSyncPayload(chosen, playerName)
+          ? await buildSyncPayload(chosen, currentPlayerName)
           : {
               id: activeCharId,
-              name: playerName || 'Jogador',
+              name: currentPlayerName || 'Jogador',
               race: 'Humano',
               className: 'Aventureiro',
               level: 1,
@@ -355,7 +382,7 @@ export function useTableRoom(campaignId: string | undefined): TableRoomState {
               armorClass: 10,
               conditions: [],
               avatarColor: '#2563EB',
-              playerName: playerName || undefined,
+              playerName: currentPlayerName || undefined,
               updatedAt: Date.now(),
             };
         initialPresence = {
@@ -417,7 +444,7 @@ export function useTableRoom(campaignId: string | undefined): TableRoomState {
                 updatedAt: evt.updatedAt,
               };
               await db.characters.put(updated);
-              await syncCharacterIntoCombat(updated);
+              await syncCharacterIntoCombatRef.current(updated);
             });
           },
           onDiceRolled: (payload) => {
@@ -426,11 +453,13 @@ export function useTableRoom(campaignId: string | undefined): TableRoomState {
           onMapUpdated: async (payload) => {
             if (!payload?.map || payload.campaignId !== campaignId) return;
             const existing = await db.maps.get(payload.map.id);
-            const incoming: TacticalMapData = {
+            const rawIncoming: TacticalMapData = {
               ...payload.map,
               imageBlobId: existing?.imageBlobId,
               fogMaskBlobId: existing?.fogMaskBlobId,
             };
+            const incoming =
+              role === 'player' ? sanitizeMapForPlayers(rawIncoming) : rawIncoming;
             // AppSec: broadcast originado por jogador só aplica alterações nos
             // tokens cujo dono coincide com o remetente; o resto do mapa
             // permanece como o receptor já conhece (GM é a fonte da verdade).
@@ -443,48 +472,81 @@ export function useTableRoom(campaignId: string | undefined): TableRoomState {
           },
           onMapActiveChanged: async (payload) => {
             if (!payload || payload.campaignId !== campaignId) return;
-            const existingCamp = await db.campaigns.get(campaignId);
+            const existingCamp = (await db.campaigns.get(campaignId)) ?? loadedCampaignRef.current;
             if (existingCamp) {
-              await db.campaigns.put({
+              const updatedCamp = {
                 ...existingCamp,
                 activeMapId: payload.activeMapId,
                 updatedAt: Date.now(),
-              });
+              };
+              await db.campaigns.put(updatedCamp);
+              setLoadedCampaign(updatedCamp);
             }
+
+            if (payload.map && payload.map.id) {
+              const existing = await db.maps.get(payload.map.id);
+              const rawIncoming: TacticalMapData = {
+                ...payload.map,
+                imageBlobId: existing?.imageBlobId,
+                fogMaskBlobId: existing?.fogMaskBlobId,
+              };
+              const safeMap =
+                role === 'player' ? sanitizeMapForPlayers(rawIncoming) : rawIncoming;
+              await db.maps.put(safeMap);
+              postTableMessage({ type: 'MAP_STATE', map: safeMap });
+              return;
+            }
+
             if (payload.activeMapId) {
-              const remoteMaps = await fetchCampaignMapsRemote(campaignId).catch(() => []);
-              const nextRemote = remoteMaps.find((m) => m.id === payload.activeMapId);
-              if (nextRemote) {
-                const existing = await db.maps.get(nextRemote.id);
-                await db.maps.put({
-                  ...nextRemote,
-                  imageBlobId: existing?.imageBlobId,
-                  fogMaskBlobId: existing?.fogMaskBlobId,
-                });
+              const localTarget = await db.maps.get(payload.activeMapId);
+              if (!localTarget) {
+                const remoteMap =
+                  (await fetchMapByIdRemote(campaignId, payload.activeMapId).catch(() => null)) ??
+                  (await fetchCampaignMapsRemote(campaignId)
+                    .then((list) => list.find((m) => m.id === payload.activeMapId) ?? list[0] ?? null)
+                    .catch(() => null));
+                if (remoteMap) {
+                  const safeMap =
+                    role === 'player' ? sanitizeMapForPlayers(remoteMap) : remoteMap;
+                  await db.maps.put(safeMap);
+                  postTableMessage({ type: 'MAP_STATE', map: safeMap });
+                }
               }
             }
           },
           onMapDeleted: async (payload) => {
             if (!payload || payload.campaignId !== campaignId) return;
             await db.maps.delete(payload.deletedMapId);
-            const existingCamp = await db.campaigns.get(campaignId);
-            if (existingCamp) {
-              await db.campaigns.put({
-                ...existingCamp,
-                activeMapId: payload.nextActiveMapId ?? null,
-                updatedAt: Date.now(),
-              });
+            const existingCamp = (await db.campaigns.get(campaignId)) ?? loadedCampaignRef.current;
+            let resolvedNextId = payload.nextActiveMapId ?? null;
+            if (!resolvedNextId) {
+              const remainingLocal = await db.maps
+                .where('campaignId')
+                .equals(campaignId)
+                .reverse()
+                .sortBy('updatedAt');
+              resolvedNextId = remainingLocal[0]?.id ?? null;
             }
-            if (payload.nextActiveMapId) {
-              const remoteMaps = await fetchCampaignMapsRemote(campaignId).catch(() => []);
-              const nextRemote = remoteMaps.find((m) => m.id === payload.nextActiveMapId);
-              if (nextRemote) {
-                const existing = await db.maps.get(nextRemote.id);
-                await db.maps.put({
-                  ...nextRemote,
-                  imageBlobId: existing?.imageBlobId,
-                  fogMaskBlobId: existing?.fogMaskBlobId,
-                });
+            if (existingCamp) {
+              const updatedCamp = {
+                ...existingCamp,
+                activeMapId: resolvedNextId,
+                updatedAt: Date.now(),
+              };
+              await db.campaigns.put(updatedCamp);
+              setLoadedCampaign(updatedCamp);
+            }
+            if (resolvedNextId) {
+              const existing = await db.maps.get(resolvedNextId);
+              if (!existing) {
+                const remoteMap = await fetchMapByIdRemote(campaignId, resolvedNextId).catch(
+                  () => null,
+                );
+                if (remoteMap) {
+                  const safeMap =
+                    role === 'player' ? sanitizeMapForPlayers(remoteMap) : remoteMap;
+                  await db.maps.put(safeMap);
+                }
               }
             }
           },
@@ -522,9 +584,9 @@ export function useTableRoom(campaignId: string | undefined): TableRoomState {
           },
           onSessionEnded: (payload) => {
             if (role === 'gm') return;
-            clearActiveSession();
+            clearActiveSessionRef.current();
             const msg = payload?.reason || 'A sessão foi encerrada pelo Mestre.';
-            setKickedNotice(msg);
+            setKickedNoticeRef.current(msg);
             setLeaveNotice(msg);
           },
           onSessionKicked: (payload) => {
@@ -536,16 +598,16 @@ export function useTableRoom(campaignId: string | undefined): TableRoomState {
             ) {
               return;
             }
-            clearActiveSession();
+            clearActiveSessionRef.current();
             const msg = payload?.reason || 'Você foi removido desta mesa pelo Mestre.';
-            setKickedNotice(msg);
+            setKickedNoticeRef.current(msg);
             setLeaveNotice(msg);
           },
           onCampaignDeleted: (payload) => {
             if (payload?.campaignId && payload.campaignId !== campaignId) return;
-            clearActiveSession();
+            clearActiveSessionRef.current();
             const msg = 'Esta mesa foi apagada pelo Mestre.';
-            setKickedNotice(msg);
+            setKickedNoticeRef.current(msg);
             setLeaveNotice(msg);
             setStatus('not-found');
           },
@@ -568,18 +630,7 @@ export function useTableRoom(campaignId: string | undefined): TableRoomState {
         void controller.unsubscribe();
       }
     };
-  }, [
-    status,
-    campaignId,
-    roomCode,
-    role,
-    playerId,
-    playerName,
-    sessionCharacterId,
-    clearActiveSession,
-    setKickedNotice,
-    syncCharacterIntoCombat,
-  ]);
+  }, [status, campaignId, roomCode, role, playerId, sessionCharacterId]);
 
   const publishLiveCharacterUpdate = useCallback(
     async (character: Character) => {

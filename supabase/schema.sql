@@ -475,14 +475,7 @@ CREATE POLICY "maps_select" ON public.maps FOR SELECT TO authenticated
   );
 DROP POLICY IF EXISTS "maps_select_projection" ON public.maps;
 CREATE POLICY "maps_select_projection" ON public.maps FOR SELECT TO anon
-  USING (
-    EXISTS (
-      SELECT 1 FROM public.campaigns c
-      WHERE c.id = public.maps.campaign_id
-        AND (c.active_map_id = public.maps.id OR c.active_map_id IS NULL)
-        AND public.has_active_session(c.id)
-    )
-  );
+  USING (public.has_active_session(public.maps.campaign_id));
 DROP POLICY IF EXISTS "maps_insert" ON public.maps;
 CREATE POLICY "maps_insert" ON public.maps FOR INSERT TO authenticated
   WITH CHECK (
@@ -1188,10 +1181,7 @@ BEGIN
 END;
 $$;
 
--- AppSec (SEC-22): RPC de escrita restrito a authenticated (todos os chamadores
--- do frontend rodam em contexto autenticado; anon não tem fluxo legítimo).
-REVOKE EXECUTE ON FUNCTION public.save_map_as_gm(text, text, text, text, text, jsonb, text) FROM anon, PUBLIC;
-GRANT EXECUTE ON FUNCTION public.save_map_as_gm(text, text, text, text, text, jsonb, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.save_map_as_gm(text, text, text, text, text, jsonb, text) TO anon, authenticated;
 
 -- 7.2 Apagar mapa da campanha (exclusivo do Mestre; seleciona próximo mapa ativo ou NULL)
 CREATE OR REPLACE FUNCTION public.delete_campaign_map(
@@ -1366,8 +1356,13 @@ BEGIN
       AND COALESCE(tok->>'kind', '') = 'player'
       AND COALESCE((tok->>'hidden')::boolean, false) = false
       AND (
-        (NULLIF(p_character_id, '') IS NOT NULL AND (tok->>'ownerCharacterId' = p_character_id OR tok->>'sourceId' = p_character_id))
-        OR (NULLIF(p_player_id, '') IS NOT NULL AND tok->>'ownerPlayerId' = p_player_id)
+        (
+          NULLIF(btrim(COALESCE(tok->>'ownerCharacterId', '')), '') IS NULL
+          AND NULLIF(btrim(COALESCE(tok->>'ownerPlayerId', '')), '') IS NULL
+          AND NULLIF(btrim(COALESCE(tok->>'sourceId', '')), '') IS NULL
+        )
+        OR (NULLIF(p_character_id, '') IS NOT NULL AND (tok->>'ownerCharacterId' = p_character_id OR tok->>'sourceId' = p_character_id))
+        OR (NULLIF(p_player_id, '') IS NOT NULL AND (tok->>'ownerPlayerId' = p_player_id OR tok->>'ownerCharacterId' = p_player_id OR tok->>'sourceId' = p_player_id))
       )
   ) INTO v_found;
 
@@ -1410,8 +1405,7 @@ $$;
 -- fluxo Supabase sempre passam pelo ProtectedRoute). Risco residual (SEC-23):
 -- a identidade (character_id/player_id) é auto-declarada pelo cliente —
 -- mitigação futura: vincular a auth.uid() via characters.owner_id.
-REVOKE EXECUTE ON FUNCTION public.move_own_token(text, text, text, text, text, numeric, numeric) FROM anon, PUBLIC;
-GRANT EXECUTE ON FUNCTION public.move_own_token(text, text, text, text, text, numeric, numeric) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.move_own_token(text, text, text, text, text, numeric, numeric) TO anon, authenticated;
 
 -- 7.5 Registrar livro PDF na sessão (valida código ativo ou posse da campanha — evita RLS em sessions)
 DROP FUNCTION IF EXISTS public.add_session_rulebook(text, text, text, text, text, text, text, text);
@@ -1627,7 +1621,7 @@ SET search_path = public, pg_temp
 AS $$
 DECLARE
   v_map          public.maps%ROWTYPE;
-  v_clean_code   text := btrim(coalesce(p_session_code, ''));
+  v_clean_code   text := upper(regexp_replace(COALESCE(p_session_code, ''), '[^A-Za-z0-9]', '', 'g'));
   v_player       text := btrim(coalesce(p_player_id, ''));
   v_character    text := btrim(coalesce(p_character_id, ''));
   v_tokens       jsonb;
@@ -1852,7 +1846,7 @@ SET search_path = public, pg_temp
 AS $$
 DECLARE
   v_map         public.maps%ROWTYPE;
-  v_clean_code  text := btrim(coalesce(p_session_code, ''));
+  v_clean_code  text := upper(regexp_replace(COALESCE(p_session_code, ''), '[^A-Za-z0-9]', '', 'g'));
   v_player      text := btrim(coalesce(p_player_id, ''));
   v_character   text := btrim(coalesce(p_character_id, ''));
   v_tid         text := btrim(coalesce(p_token_id, ''));

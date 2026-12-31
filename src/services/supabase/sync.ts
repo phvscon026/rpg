@@ -234,8 +234,8 @@ export async function upsertMapRemote(
   map: TacticalMapData,
   storagePaths?: { imagePath?: string; fogPath?: string },
   gmToken?: string | null,
-): Promise<void> {
-  if (!isSupabaseConfigured || !supabase || !map.campaignId) return;
+): Promise<{ ok: boolean; error?: string }> {
+  if (!isSupabaseConfigured || !supabase || !map.campaignId) return { ok: true };
 
   const cleanData: Record<string, unknown> = {
     ...map,
@@ -243,21 +243,24 @@ export async function upsertMapRemote(
     fogMaskBlobId: undefined,
   };
   const resolvedImagePath = storagePaths?.imagePath ?? extractStoragePathFromUrl(map.imageUrl) ?? '';
+  const resolvedGmToken = readPersistedGmToken(gmToken);
 
   // Usa RPC validada por gm_token / posse de campanha
   const { error: rpcError } = await supabase.rpc('save_map_as_gm', {
-    p_campaign_id: map.campaignId,
-    p_map_id: map.id,
+    p_campaign_id: String(map.campaignId),
+    p_map_id: String(map.id),
     p_name: map.name || 'Mapa Tático',
     p_image_url: map.imageUrl || '',
     p_image_path: resolvedImagePath,
     p_data: cleanData,
-    p_gm_token: gmToken ?? null,
+    p_gm_token: resolvedGmToken,
   });
 
   if (rpcError) {
-    console.warn('[MesaViva Sync] Erro ao salvar mapa no Supabase:', rpcError.message);
+    console.warn('[ProjetoRPG Sync] Erro ao salvar mapa no Supabase:', rpcError.message);
+    return { ok: false, error: rpcError.message };
   }
+  return { ok: true };
 }
 
 function readPersistedGmToken(provided?: string | null): string | null {
@@ -362,13 +365,13 @@ export async function moveOwnTokenRemote(params: {
   playerId?: string | null;
   x: number;
   y: number;
-}): Promise<boolean> {
-  if (!isSupabaseConfigured || !supabase) return true;
+}): Promise<{ ok: boolean; error?: string }> {
+  if (!isSupabaseConfigured || !supabase) return { ok: true };
 
   const { error } = await supabase.rpc('move_own_token', {
     p_session_code: params.sessionCode,
-    p_map_id: params.mapId,
-    p_token_id: params.tokenId,
+    p_map_id: String(params.mapId),
+    p_token_id: String(params.tokenId),
     p_character_id: params.characterId ?? '',
     p_player_id: params.playerId ?? '',
     p_x: Math.round(params.x),
@@ -376,10 +379,10 @@ export async function moveOwnTokenRemote(params: {
   });
 
   if (error) {
-    console.warn('[MesaViva Map] Movimento rejeitado pelo servidor:', error.message);
-    return false;
+    console.warn('[ProjetoRPG Map] Movimento rejeitado pelo servidor:', error.message);
+    return { ok: false, error: error.message };
   }
-  return true;
+  return { ok: true };
 }
 
 /**
@@ -599,26 +602,56 @@ export async function fetchCampaignMapsRemote(campaignId: string): Promise<Tacti
 
   if (error || !data) return [];
 
-  return data.map((row) => {
-    const raw = (row.data ?? {}) as Partial<TacticalMapData>;
-    return {
-      id: row.id,
-      campaignId: row.campaign_id,
-      name: row.name || raw.name || 'Mapa Tático',
-      imageUrl: row.image_url || raw.imageUrl,
-      width: raw.width ?? 1600,
-      height: raw.height ?? 1000,
-      gridEnabled: raw.gridEnabled ?? true,
-      gridSize: raw.gridSize ?? 64,
-      gridOffsetX: raw.gridOffsetX ?? 0,
-      gridOffsetY: raw.gridOffsetY ?? 0,
-      gridOpacity: raw.gridOpacity ?? 0.3,
-      gridColor: raw.gridColor ?? '#FFFFFF',
-      snapToGrid: raw.snapToGrid ?? true,
-      fogEnabled: raw.fogEnabled ?? false,
-      tokens: Array.isArray(raw.tokens) ? raw.tokens : [],
-      drawings: Array.isArray(raw.drawings) ? raw.drawings : [],
-      updatedAt: row.updated_at ? new Date(row.updated_at).getTime() : Date.now(),
-    };
-  });
+  return data.map((row) => mapRowToTacticalMap(row));
+}
+
+/**
+ * Busca um mapa específico pelo ID no Postgres (usado quando active_map_id aponta
+ * para um mapa ainda não presente no IndexedDB local do jogador).
+ */
+export async function fetchMapByIdRemote(
+  campaignId: string,
+  mapId: string,
+): Promise<TacticalMapData | null> {
+  if (!isSupabaseConfigured || !supabase || !campaignId || !mapId) return null;
+
+  const { data, error } = await supabase
+    .from('maps')
+    .select('id, campaign_id, name, image_url, data, updated_at')
+    .eq('campaign_id', campaignId)
+    .eq('id', mapId)
+    .maybeSingle();
+
+  if (error || !data) return null;
+  return mapRowToTacticalMap(data);
+}
+
+function mapRowToTacticalMap(row: {
+  id: string;
+  campaign_id: string;
+  name?: string | null;
+  image_url?: string | null;
+  data?: unknown;
+  updated_at?: string | null;
+}): TacticalMapData {
+  const raw = (row.data ?? {}) as Partial<TacticalMapData>;
+  return {
+    id: row.id,
+    campaignId: row.campaign_id,
+    name: row.name || raw.name || 'Mapa Tático',
+    imageUrl: row.image_url || raw.imageUrl,
+    width: raw.width ?? 1600,
+    height: raw.height ?? 1000,
+    gridEnabled: raw.gridEnabled ?? true,
+    gridSize: raw.gridSize ?? 64,
+    gridOffsetX: raw.gridOffsetX ?? 0,
+    gridOffsetY: raw.gridOffsetY ?? 0,
+    gridOpacity: raw.gridOpacity ?? 0.3,
+    gridColor: raw.gridColor ?? '#FFFFFF',
+    snapToGrid: raw.snapToGrid ?? true,
+    fogEnabled: raw.fogEnabled ?? false,
+    tokens: Array.isArray(raw.tokens) ? raw.tokens : [],
+    drawings: Array.isArray(raw.drawings) ? raw.drawings : [],
+    updatedAt: row.updated_at ? new Date(row.updated_at).getTime() : Date.now(),
+  };
 }

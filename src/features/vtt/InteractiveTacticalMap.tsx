@@ -8,6 +8,8 @@ import { deleteAssets, uploadAsset } from '../../services/supabase/storage';
 import {
   deleteCampaignMapRemote,
   deletePlayerTokenRemote,
+  fetchCampaignMapsRemote,
+  fetchMapByIdRemote,
   moveOwnTokenRemote,
   setActiveCampaignMapRemote,
   upsertMapRemote,
@@ -93,7 +95,14 @@ export function InteractiveTacticalMap({
   initialExpanded = false,
   viewerRole,
 }: InteractiveTacticalMapProps) {
-  const { role: storeRole, roomCode, activeCharacterId, playerId } = useSessionStore();
+  const {
+    role: storeRole,
+    roomCode,
+    activeCharacterId: storedActiveCharacterId,
+    sessionCharacterId,
+    playerId,
+  } = useSessionStore();
+  const activeCharacterId = sessionCharacterId ?? storedActiveCharacterId;
   const effectiveRole: 'gm' | 'player' = (viewerRole ?? storeRole) === 'gm' ? 'gm' : 'player';
   const isGm = effectiveRole === 'gm';
 
@@ -128,6 +137,41 @@ export function InteractiveTacticalMap({
   );
 
   const [activeMapId, setActiveMapId] = useState<string | null>(null);
+
+  // Auto-recuperação de mapa para jogadores: se activeMapId ainda não existe no IndexedDB
+  // (ou se a lista local está vazia), busca imediatamente no Supabase sem precisar dar F5.
+  useEffect(() => {
+    if (isGm || !isSupabaseConfigured || !campaignId) return;
+    const targetId = campaign?.activeMapId ?? null;
+    const missingTarget = Boolean(targetId && maps && !maps.some((m) => m.id === targetId));
+    const emptyMaps = maps !== undefined && maps.length === 0;
+    if (!missingTarget && !emptyMaps) return;
+
+    let cancelled = false;
+    void (async () => {
+      if (targetId && missingTarget) {
+        const fetched = await fetchMapByIdRemote(campaignId, targetId).catch(() => null);
+        if (!cancelled && fetched) {
+          await db.maps.put(sanitizeMapForPlayers(fetched));
+          return;
+        }
+      }
+      const remoteList = await fetchCampaignMapsRemote(campaignId).catch(() => []);
+      if (cancelled || remoteList.length === 0) return;
+      for (const rm of remoteList) {
+        const existing = await db.maps.get(rm.id);
+        await db.maps.put({
+          ...sanitizeMapForPlayers(rm),
+          imageBlobId: existing?.imageBlobId,
+          fogMaskBlobId: existing?.fogMaskBlobId,
+        });
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isGm, campaignId, campaign?.activeMapId, maps]);
 
   // Todos na mesa acompanham automaticamente o mapa ativo da campanha (ou o mais recente)
   const activeMap = useMemo(() => {
@@ -601,6 +645,10 @@ export function InteractiveTacticalMap({
         playerId,
         x,
         y,
+      }).then((res) => {
+        if (!res.ok && res.error) {
+          showMapNotice(res.error);
+        }
       });
     }
   }
@@ -907,7 +955,10 @@ export function InteractiveTacticalMap({
       const { gmToken: currentGmToken, roomCode: activeRoomCode } = useSessionStore.getState();
 
       if (options?.isNew) {
-        await upsertMapRemote(targetMap, undefined, currentGmToken).catch(() => {});
+        const saved = await upsertMapRemote(targetMap, undefined, currentGmToken);
+        if (!saved.ok && saved.error) {
+          showMapNotice(`Aviso ao salvar mapa online: ${saved.error}`);
+        }
       }
 
       try {
@@ -920,20 +971,22 @@ export function InteractiveTacticalMap({
         console.warn('[ProjetoRPG] Falha ao sincronizar mapa ativo no servidor:', err);
       }
 
+      const sanitized = sanitizeMapForPlayers({
+        ...targetMap,
+        imageBlobId: undefined,
+        fogMaskBlobId: undefined,
+      });
+
       const activePayload = {
         campaignId,
         activeMapId: targetMap.id,
+        map: sanitized,
       };
       void broadcastToTable(campaignId, 'map:active-changed', activePayload);
       if (activeRoomCode) {
         void broadcastToTable(activeRoomCode, 'map:active-changed', activePayload);
       }
 
-      const sanitized = sanitizeMapForPlayers({
-        ...targetMap,
-        imageBlobId: undefined,
-        fogMaskBlobId: undefined,
-      });
       const mapPayload = {
         campaignId,
         map: sanitized,

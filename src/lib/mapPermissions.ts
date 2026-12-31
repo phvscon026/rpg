@@ -24,6 +24,15 @@ export function canControlToken(token: MapToken, session: MapSessionContext): bo
   const myCharId = session.characterId?.trim() || '';
   const myPlayerId = session.playerId?.trim() || '';
 
+  const hasExplicitOwner = Boolean(
+    token.ownerCharacterId?.trim() ||
+      token.ownerPlayerId?.trim() ||
+      token.sourceId?.trim(),
+  );
+
+  // Token de jogador sem dono bloqueado pode ser movido/editado pelo jogador na mesa
+  if (!hasExplicitOwner) return true;
+
   const matchesChar =
     Boolean(myCharId) &&
     (token.ownerCharacterId === myCharId || token.sourceId === myCharId);
