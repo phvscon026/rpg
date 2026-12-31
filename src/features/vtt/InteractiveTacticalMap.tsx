@@ -1228,6 +1228,78 @@ export function InteractiveTacticalMap({
   }
 
   const selectedToken = activeMap?.tokens.find((t) => t.id === selectedTokenId) ?? null;
+
+  // ── Rascunho do rótulo do GM (inspetor) ──────────────────────────────────
+  // O input não dispara RPC por tecla: o texto vive num rascunho local com
+  // auto-commit após 450ms de inatividade e flush imediato no onBlur/Enter.
+  // Ecos Realtime/Broadcast nunca sobrescrevem o rascunho enquanto o GM digita.
+  const [gmLabelDraft, setGmLabelDraft] = useState<string | null>(null);
+  const gmLabelDraftRef = useRef<string | null>(null);
+  const gmLabelFocusedRef = useRef(false);
+  const gmLabelTimerRef = useRef<number | null>(null);
+
+  // Espelha o rascunho num ref para o timer debounce ler o valor mais recente
+  useEffect(() => {
+    gmLabelDraftRef.current = gmLabelDraft;
+  }, [gmLabelDraft]);
+
+  // Troca de token: o rascunho sempre recomeça do rótulo real
+  useEffect(() => {
+    if (gmLabelTimerRef.current !== null) {
+      window.clearTimeout(gmLabelTimerRef.current);
+      gmLabelTimerRef.current = null;
+    }
+    gmLabelDraftRef.current = null;
+    setGmLabelDraft(null);
+  }, [selectedTokenId]);
+
+  // Eco de rótulo via Realtime/Broadcast: nunca sobrescreve o rascunho
+  // enquanto o GM está digitando (proteção contra self-reflection)
+  useEffect(() => {
+    if (gmLabelFocusedRef.current) return;
+    gmLabelDraftRef.current = null;
+    setGmLabelDraft(null);
+  }, [selectedToken?.id, selectedToken?.label]);
+
+  // Limpeza do timer pendente ao desmontar
+  useEffect(
+    () => () => {
+      if (gmLabelTimerRef.current !== null) window.clearTimeout(gmLabelTimerRef.current);
+    },
+    [],
+  );
+
+  function clearGmLabelTimer() {
+    if (gmLabelTimerRef.current !== null) {
+      window.clearTimeout(gmLabelTimerRef.current);
+      gmLabelTimerRef.current = null;
+    }
+  }
+
+  function commitGmLabel() {
+    clearGmLabelTimer();
+    if (!selectedToken) return;
+    const raw = gmLabelDraftRef.current;
+    if (raw === null) return; // Nada digitado — nada a commitar
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed === selectedToken.label) {
+      // Vazio ou sem alteração: descarta o rascunho (volta ao rótulo real)
+      gmLabelDraftRef.current = null;
+      setGmLabelDraft(null);
+      return;
+    }
+    // Mantém o rascunho para o input não piscar até a atualização otimista
+    // chegar; o efeito de eco descarta o rascunho quando o rótulo sincroniza.
+    updateSelectedToken({ label: trimmed.slice(0, 60) });
+  }
+
+  function handleGmLabelChange(value: string) {
+    gmLabelDraftRef.current = value;
+    setGmLabelDraft(value);
+    clearGmLabelTimer();
+    gmLabelTimerRef.current = window.setTimeout(commitGmLabel, 450);
+  }
+
   // Snap efetivo: preferência local do jogador tem prioridade; senão segue o mapa
   const effectiveSnap = playerSnapOverride ?? (activeMap?.snapToGrid ?? true);
   const activeTurnCombatant = combatSession?.active
@@ -2094,8 +2166,23 @@ export function InteractiveTacticalMap({
 
                       <Input
                         label="Rótulo / Nome"
-                        value={selectedToken.label}
-                        onChange={(e) => updateSelectedToken({ label: e.target.value })}
+                        value={gmLabelDraft ?? selectedToken.label}
+                        onFocus={() => {
+                          gmLabelFocusedRef.current = true;
+                        }}
+                        onChange={(e) => handleGmLabelChange(e.target.value)}
+                        onBlur={() => {
+                          gmLabelFocusedRef.current = false;
+                          commitGmLabel(); // flush imediato
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            e.currentTarget.blur(); // commitGmLabel roda via onBlur
+                          }
+                        }}
+                        maxLength={60}
+                        className="max-md:text-base"
                       />
 
                       {/* Dono do Token (para tokens de Jogador) */}

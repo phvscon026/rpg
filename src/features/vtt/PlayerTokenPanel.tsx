@@ -131,11 +131,41 @@ export function PlayerTokenPanel({
   const [newColor, setNewColor] = useState(PLAYER_TOKEN_COLORS[2]);
   const [labelDraft, setLabelDraft] = useState(selectedToken?.label ?? '');
   const imageInputRef = useRef<HTMLInputElement>(null);
+  const labelFocusedRef = useRef(false);
+  const labelTimerRef = useRef<number | null>(null);
+  const labelDraftRef = useRef(labelDraft);
 
-  // Sincroniza o rascunho do rótulo quando o token selecionado muda
+  // Espelha o rascunho num ref para o timer debounce ler o valor mais recente
+  useEffect(() => {
+    labelDraftRef.current = labelDraft;
+  }, [labelDraft]);
+
+  // Troca de token: o rascunho sempre recomeça do rótulo real
   useEffect(() => {
     setLabelDraft(selectedToken?.label ?? '');
-  }, [selectedToken?.id, selectedToken?.label]);
+  }, [selectedToken?.id]);
+
+  // Eco de rótulo via Realtime/Broadcast: nunca sobrescreve o rascunho
+  // enquanto o jogador está digitando (proteção contra self-reflection)
+  useEffect(() => {
+    if (labelFocusedRef.current) return;
+    setLabelDraft(selectedToken?.label ?? '');
+  }, [selectedToken?.label]);
+
+  // Limpeza do timer pendente ao desmontar
+  useEffect(
+    () => () => {
+      if (labelTimerRef.current !== null) window.clearTimeout(labelTimerRef.current);
+    },
+    [],
+  );
+
+  function clearLabelTimer() {
+    if (labelTimerRef.current !== null) {
+      window.clearTimeout(labelTimerRef.current);
+      labelTimerRef.current = null;
+    }
+  }
 
   const myTokens = map.tokens.filter((t) => canControlToken(t, session));
   const characterToken = session.characterId
@@ -150,13 +180,24 @@ export function PlayerTokenPanel({
   const previewUrl = previewBlobUrl || assetUrl(selectedToken?.imageUrl) || null;
 
   function commitLabel() {
+    clearLabelTimer();
     if (!selectedToken) return;
-    const trimmed = labelDraft.trim();
+    const trimmed = labelDraftRef.current.trim();
     if (!trimmed || trimmed === selectedToken.label) {
+      labelDraftRef.current = selectedToken.label;
       setLabelDraft(selectedToken.label);
       return;
     }
     onUpdateToken(selectedToken.id, { label: trimmed.slice(0, 60) });
+  }
+
+  // Auto-commit após 450ms de inatividade (sem RPC por tecla);
+  // onBlur/Enter fazem flush imediato via commitLabel.
+  function handleLabelChange(value: string) {
+    labelDraftRef.current = value;
+    setLabelDraft(value);
+    clearLabelTimer();
+    labelTimerRef.current = window.setTimeout(commitLabel, 450);
   }
 
   function handleImageChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -409,12 +450,18 @@ export function PlayerTokenPanel({
               <Input
                 label="Rótulo / Nome"
                 value={labelDraft}
-                onChange={(e) => setLabelDraft(e.target.value)}
-                onBlur={commitLabel}
+                onFocus={() => {
+                  labelFocusedRef.current = true;
+                }}
+                onChange={(e) => handleLabelChange(e.target.value)}
+                onBlur={() => {
+                  labelFocusedRef.current = false;
+                  commitLabel(); // flush imediato
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
-                    commitLabel();
+                    e.currentTarget.blur(); // commitLabel roda via onBlur
                   }
                 }}
                 maxLength={60}

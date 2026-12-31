@@ -133,7 +133,6 @@ export async function uploadAsset(
   customFileName?: string,
 ): Promise<UploadedAsset | null> {
   if (!isSupabaseConfigured || !supabase) return null;
-  await validateAssetForUpload(folder, fileOrBlob);
 
   // Validação de segurança antes de qualquer envio (magic bytes + tamanho)
   await validateAssetForUpload(folder, fileOrBlob);
