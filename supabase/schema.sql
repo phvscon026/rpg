@@ -9,12 +9,60 @@
 CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
 
 -- -----------------------------------------------------------------------------
+-- 0. VARREDURA MESTRA DE OVERLOADS ANTIGOS (pg_proc)
+-- -----------------------------------------------------------------------------
+-- Remove TODAS as sobrecargas antigas (uuid/text/mistas) de TODAS as funções
+-- do projeto — incluindo a deprecada set_live_campaign_map (removida e nunca
+-- recriada; o frontend usa set_active_campaign_map) — evitando o erro
+-- "Could not find the function ... in the schema cache" e conflitos de
+-- overload no PostgREST.
+-- Regras: funções de trigger (mesaviva_set_updated_at / mesaviva_handle_new_user)
+-- são EXCLUÍDAS (DROP derrubaria os triggers) e atualizadas via CREATE OR
+-- REPLACE; se alguma função ainda for referenciada (ex.: políticas RLS
+-- antigas), o DROP falha com 2BP01 e o EXCEPTION engole o erro — o CREATE OR
+-- REPLACE subsequente atualiza o corpo em loco, preservando a referência.
+-- O script nunca aborta no meio. Idêntico ao Passo 4 de supabase/sync_all.sql.
+DO $$
+DECLARE
+  r record;
+BEGIN
+  FOR r IN
+    SELECT p.oid::regprocedure AS sig
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public'
+      AND p.proname IN (
+        'create_table_session', 'join_table_session', 'validate_gm_token',
+        'end_table_session', 'remove_character_as_gm', 'delete_campaign_complete',
+        'save_map_as_gm', 'delete_campaign_map', 'set_active_campaign_map',
+        'move_own_token', 'upsert_player_token', 'delete_player_token',
+        'add_session_rulebook', 'delete_session_rulebook',
+        'set_live_campaign_map',
+        'mesaviva_generate_room_code', 'mesaviva_is_gm_authorized',
+        'has_active_session', 'is_session_code_active', 'get_session_public_status'
+      )
+    ORDER BY
+      CASE WHEN p.proname IN (
+        'mesaviva_generate_room_code', 'mesaviva_is_gm_authorized',
+        'has_active_session', 'is_session_code_active', 'get_session_public_status'
+      ) THEN 1 ELSE 0 END
+  LOOP
+    BEGIN
+      EXECUTE 'DROP FUNCTION IF EXISTS ' || r.sig;
+    EXCEPTION WHEN dependent_objects_still_exist THEN
+      NULL;
+    END;
+  END LOOP;
+END;
+$$;
+
+-- -----------------------------------------------------------------------------
 -- 1. FUNÇÃO DE TRIGGER PARA updated_at AUTOMÁTICO
 -- -----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.mesaviva_set_updated_at()
 RETURNS trigger
 LANGUAGE plpgsql
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 BEGIN
   NEW.updated_at = now();
@@ -44,7 +92,7 @@ CREATE OR REPLACE FUNCTION public.mesaviva_handle_new_user()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 BEGIN
   INSERT INTO public.profiles (id, display_name)
@@ -83,6 +131,10 @@ ALTER TABLE public.campaigns
   ADD COLUMN IF NOT EXISTS active_map_id text;
 ALTER TABLE public.campaigns
   ADD COLUMN IF NOT EXISTS is_map_live boolean NOT NULL DEFAULT false;
+ALTER TABLE public.campaigns
+  ADD COLUMN IF NOT EXISTS initiative_state jsonb NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE public.campaigns
+  ADD COLUMN IF NOT EXISTS meta jsonb NOT NULL DEFAULT '{}'::jsonb;
 CREATE INDEX IF NOT EXISTS idx_campaigns_owner_id ON public.campaigns(owner_id);
 
 DROP TRIGGER IF EXISTS trg_campaigns_updated_at ON public.campaigns;
@@ -104,6 +156,11 @@ CREATE TABLE IF NOT EXISTS public.sessions (
 
 CREATE INDEX IF NOT EXISTS idx_sessions_campaign_id ON public.sessions(campaign_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_active_code ON public.sessions(code) WHERE is_active = true;
+
+-- Coluna adicionada ao longo do projeto (bancos antigos não a recebem via
+-- CREATE TABLE IF NOT EXISTS, pois a tabela já existe).
+ALTER TABLE public.sessions
+  ADD COLUMN IF NOT EXISTS ended_at timestamptz;
 
 -- 2.2.1 Registro de tentativas de entrada em mesa (AppSec SEC-08/SEC-10: rate limiting)
 -- Nunca é exposto a anon/authenticated; lido/escrito apenas pelas RPCs SECURITY DEFINER.
@@ -144,8 +201,42 @@ CREATE TABLE IF NOT EXISTS public.characters (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- Colunas adicionadas ao longo do projeto (fichas, tokens, retratos, símbolos
+-- e PDFs da ficha). IF NOT EXISTS garante convergência em bancos antigos.
 ALTER TABLE public.characters
   ADD COLUMN IF NOT EXISTS owner_id uuid REFERENCES auth.users(id) ON DELETE SET NULL DEFAULT auth.uid();
+ALTER TABLE public.characters
+  ADD COLUMN IF NOT EXISTS race text NOT NULL DEFAULT 'Humano';
+ALTER TABLE public.characters
+  ADD COLUMN IF NOT EXISTS class_name text NOT NULL DEFAULT 'Guerreiro';
+ALTER TABLE public.characters
+  ADD COLUMN IF NOT EXISTS level integer NOT NULL DEFAULT 1;
+ALTER TABLE public.characters
+  ADD COLUMN IF NOT EXISTS data jsonb NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE public.characters
+  ADD COLUMN IF NOT EXISTS notes jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE public.characters
+  ADD COLUMN IF NOT EXISTS avatar_url text NOT NULL DEFAULT '';
+ALTER TABLE public.characters
+  ADD COLUMN IF NOT EXISTS avatar_path text NOT NULL DEFAULT '';
+ALTER TABLE public.characters
+  ADD COLUMN IF NOT EXISTS token_url text NOT NULL DEFAULT '';
+ALTER TABLE public.characters
+  ADD COLUMN IF NOT EXISTS token_path text NOT NULL DEFAULT '';
+ALTER TABLE public.characters
+  ADD COLUMN IF NOT EXISTS portrait_url text NOT NULL DEFAULT '';
+ALTER TABLE public.characters
+  ADD COLUMN IF NOT EXISTS portrait_path text NOT NULL DEFAULT '';
+ALTER TABLE public.characters
+  ADD COLUMN IF NOT EXISTS symbol_url text NOT NULL DEFAULT '';
+ALTER TABLE public.characters
+  ADD COLUMN IF NOT EXISTS symbol_path text NOT NULL DEFAULT '';
+ALTER TABLE public.characters
+  ADD COLUMN IF NOT EXISTS pdf_sheet_url text NOT NULL DEFAULT '';
+ALTER TABLE public.characters
+  ADD COLUMN IF NOT EXISTS pdf_sheet_path text NOT NULL DEFAULT '';
+ALTER TABLE public.characters
+  ADD COLUMN IF NOT EXISTS pdf_sheet_name text NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS idx_characters_owner_id ON public.characters(owner_id);
 CREATE INDEX IF NOT EXISTS idx_characters_campaign_id ON public.characters(campaign_id);
 CREATE INDEX IF NOT EXISTS idx_characters_updated_at ON public.characters(updated_at DESC);
@@ -169,6 +260,13 @@ CREATE TABLE IF NOT EXISTS public.monsters (
 
 CREATE INDEX IF NOT EXISTS idx_monsters_campaign_id ON public.monsters(campaign_id);
 
+ALTER TABLE public.monsters
+  ADD COLUMN IF NOT EXISTS data jsonb NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE public.monsters
+  ADD COLUMN IF NOT EXISTS token_url text NOT NULL DEFAULT '';
+ALTER TABLE public.monsters
+  ADD COLUMN IF NOT EXISTS token_path text NOT NULL DEFAULT '';
+
 DROP TRIGGER IF EXISTS trg_monsters_updated_at ON public.monsters;
 CREATE TRIGGER trg_monsters_updated_at
   BEFORE UPDATE ON public.monsters
@@ -189,6 +287,20 @@ CREATE TABLE IF NOT EXISTS public.maps (
 );
 
 CREATE INDEX IF NOT EXISTS idx_maps_campaign_id ON public.maps(campaign_id);
+
+-- Caminhos do Storage (zero Base64 no banco) adicionados ao longo do projeto.
+ALTER TABLE public.maps
+  ADD COLUMN IF NOT EXISTS name text NOT NULL DEFAULT 'Mapa Tático';
+ALTER TABLE public.maps
+  ADD COLUMN IF NOT EXISTS image_url text NOT NULL DEFAULT '';
+ALTER TABLE public.maps
+  ADD COLUMN IF NOT EXISTS image_path text NOT NULL DEFAULT '';
+ALTER TABLE public.maps
+  ADD COLUMN IF NOT EXISTS fog_url text NOT NULL DEFAULT '';
+ALTER TABLE public.maps
+  ADD COLUMN IF NOT EXISTS fog_path text NOT NULL DEFAULT '';
+ALTER TABLE public.maps
+  ADD COLUMN IF NOT EXISTS data jsonb NOT NULL DEFAULT '{}'::jsonb;
 
 DROP TRIGGER IF EXISTS trg_maps_updated_at ON public.maps;
 CREATE TRIGGER trg_maps_updated_at
@@ -211,6 +323,14 @@ CREATE TABLE IF NOT EXISTS public.rulebooks (
 
 CREATE INDEX IF NOT EXISTS idx_rulebooks_campaign_id ON public.rulebooks(campaign_id);
 CREATE INDEX IF NOT EXISTS idx_rulebooks_session_code ON public.rulebooks(session_code);
+
+-- Colunas adicionadas ao longo do projeto (vínculo com sessão e bookmarks).
+ALTER TABLE public.rulebooks
+  ADD COLUMN IF NOT EXISTS session_code text NOT NULL DEFAULT '';
+ALTER TABLE public.rulebooks
+  ADD COLUMN IF NOT EXISTS uploaded_by text NOT NULL DEFAULT 'Mesa';
+ALTER TABLE public.rulebooks
+  ADD COLUMN IF NOT EXISTS bookmarks jsonb NOT NULL DEFAULT '[]'::jsonb;
 
 -- -----------------------------------------------------------------------------
 -- 3. ROW LEVEL SECURITY (RLS) E PERMISSÕES
@@ -254,8 +374,6 @@ REVOKE ALL ON public.sessions FROM anon, authenticated;
 
 -- Funções auxiliares SECURITY DEFINER (escopo mínimo) para uso seguro dentro de políticas RLS
 -- (evitam `permission denied for table sessions` sem jamais expor gm_token)
-DROP FUNCTION IF EXISTS public.has_active_session(uuid);
-DROP FUNCTION IF EXISTS public.has_active_session(text);
 CREATE OR REPLACE FUNCTION public.has_active_session(p_campaign_id text)
 RETURNS boolean
 LANGUAGE sql
@@ -270,10 +388,9 @@ AS $$
       AND s.is_active = true
   );
 $$;
+REVOKE ALL ON FUNCTION public.has_active_session(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.has_active_session(text) TO anon, authenticated;
 
-DROP FUNCTION IF EXISTS public.is_session_code_active(uuid, text);
-DROP FUNCTION IF EXISTS public.is_session_code_active(text, text);
 CREATE OR REPLACE FUNCTION public.is_session_code_active(p_campaign_id text, p_code text)
 RETURNS boolean
 LANGUAGE sql
@@ -289,10 +406,12 @@ AS $$
       AND s.is_active = true
   );
 $$;
-GRANT EXECUTE ON FUNCTION public.is_session_code_active(text, text) TO anon, authenticated;
+-- AppSec (SEC-21): anon REMOVIDO — nenhuma política RLS usa esta função e o
+-- frontend nunca a chama diretamente; os consumidores (add_session_rulebook /
+-- delete_session_rulebook) são SECURITY DEFINER e a chamam internamente.
+REVOKE ALL ON FUNCTION public.is_session_code_active(text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.is_session_code_active(text, text) TO authenticated;
 
-DROP FUNCTION IF EXISTS public.get_session_public_status(uuid, text);
-DROP FUNCTION IF EXISTS public.get_session_public_status(text, text);
 CREATE OR REPLACE FUNCTION public.get_session_public_status(p_campaign_id text, p_code text)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -322,15 +441,21 @@ BEGIN
   );
 END;
 $$;
-GRANT EXECUTE ON FUNCTION public.get_session_public_status(text, text) TO anon, authenticated;
+-- AppSec (SEC-21): frontend não chama esta função (verificado em src/) e
+-- nenhuma política a usa — GRANT para anon REMOVIDO (opção 1 da nota abaixo).
+REVOKE ALL ON FUNCTION public.get_session_public_status(text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_session_public_status(text, text) TO authenticated;
 
--- AppSec (SEC-21) — ATENÇÃO: get_session_public_status e is_session_code_active
--- funcionam como oráculo de validação de código de mesa para chamadores anon
--- (sem rate limiting). Enquanto nenhum fluxo do frontend as consumir, avaliar:
---   1) REMOVER o GRANT ... TO anon (recomendado se a projeção não as usa), ou
---   2) Proteger com contador de tentativas por user_id/IP (exigiria função
---      VOLATILE, pois STABLE não pode gravar em session_join_attempts).
---has_active_session também revela a existência de sessão ativa (oracle menor).
+-- AppSec (SEC-21) — DECISÃO APLICADA: get_session_public_status e
+-- is_session_code_active funcionavam como oráculo de validação de código de
+-- mesa para chamadores anon (sem rate limiting). Como NENHUM fluxo do
+-- frontend as consome (verificado em src/) e nenhuma política RLS as usa,
+-- aplicou-se a opção 1: GRANT ... TO anon REMOVIDO de ambas. Quem as consome
+-- internamente (add_session_rulebook / delete_session_rulebook) é SECURITY
+-- DEFINER e não depende do GRANT de anon.
+--has_active_session MANTÉM GRANT para anon+authenticated: as políticas RLS
+-- de projeção a avaliam como papel anon (oracle menor, necessário às
+-- políticas de projeção).
 
 -- Políticas de perfis (cada usuário lê e edita apenas o próprio perfil)
 DROP POLICY IF EXISTS "profiles_select_own" ON public.profiles;
@@ -566,7 +691,7 @@ CREATE OR REPLACE FUNCTION public.mesaviva_generate_room_code()
 RETURNS text
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, extensions
+SET search_path = public, extensions, pg_temp
 AS $$
 DECLARE
   alphabet CONSTANT text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -603,7 +728,7 @@ CREATE OR REPLACE FUNCTION public.create_table_session(
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, extensions
+SET search_path = public, extensions, pg_temp
 AS $$
 DECLARE
   v_campaign_name text;
@@ -674,7 +799,7 @@ CREATE OR REPLACE FUNCTION public.join_table_session(p_code text)
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 DECLARE
   v_clean text;
@@ -744,7 +869,7 @@ CREATE OR REPLACE FUNCTION public.validate_gm_token(
 RETURNS boolean
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 BEGIN
   IF p_session_id IS NULL OR p_gm_token IS NULL THEN
@@ -773,7 +898,7 @@ CREATE OR REPLACE FUNCTION public.end_table_session(
 RETURNS boolean
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 DECLARE
   v_clean text;
@@ -805,7 +930,7 @@ CREATE OR REPLACE FUNCTION public.remove_character_as_gm(
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 DECLARE
   v_authorized boolean;
@@ -894,7 +1019,7 @@ CREATE OR REPLACE FUNCTION public.delete_campaign_complete(
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 DECLARE
   v_has_active_session boolean;
@@ -1000,6 +1125,13 @@ BEGIN
 END;
 $$;
 
+-- REPLICA IDENTITY FULL: garante que os eventos postgres_changes dos canais
+-- Realtime (maps e characters — assinados em src/services/supabase/realtime.ts;
+-- rulebooks já o possui na seção 7.5.1) entreguem a linha COMPLETA em
+-- INSERT/UPDATE/DELETE. Idempotente.
+ALTER TABLE public.maps REPLICA IDENTITY FULL;
+ALTER TABLE public.characters REPLICA IDENTITY FULL;
+
 -- -----------------------------------------------------------------------------
 -- 6. SUPABASE STORAGE BUCKET (mesaviva-files) — ZERO BASE64 NO BANCO
 -- Pastas: avatars/, tokens/, maps/, sheets/, pdfs/
@@ -1066,31 +1198,8 @@ CREATE POLICY "mesaviva_files_delete"
 -- 7. FUNÇÕES RPC SEGURAS PARA MAPA TÁTICO (PERMISSÕES, TRANSMISSÃO E EXCLUSÃO)
 -- -----------------------------------------------------------------------------
 
--- Remove TODAS as sobrecargas antigas (qualquer assinatura uuid/text/mista) das
--- RPCs de mapa e do helper de autorização, varrendo pg_proc — evita conflito de
--- overload no PostgREST e o erro "Could not find the function ... in the schema
--- cache". Idêntico ao bloco de supabase/fix_live_map_rpc.sql.
-DO $$
-DECLARE
-  r record;
-BEGIN
-  FOR r IN
-    SELECT p.proname, pg_get_function_identity_arguments(p.oid) AS args
-    FROM pg_proc p
-    JOIN pg_namespace n ON n.oid = p.pronamespace
-    WHERE n.nspname = 'public'
-      AND p.proname IN (
-        'set_live_campaign_map',
-        'set_active_campaign_map',
-        'delete_campaign_map',
-        'move_own_token',
-        'mesaviva_is_gm_authorized'
-      )
-  LOOP
-    EXECUTE format('DROP FUNCTION IF EXISTS public.%I(%s)', r.proname, r.args);
-  END LOOP;
-END;
-$$;
+-- (A varredura de overloads antigos agora é feita pelo bloco MESTRE na seção 0
+-- no topo deste arquivo — idêntica ao Passo 4 de supabase/sync_all.sql.)
 
 -- Helper interno: autoriza ação de Mestre via gm_token ativo OU posse da campanha (auth.uid())
 CREATE OR REPLACE FUNCTION public.mesaviva_is_gm_authorized(
@@ -1140,8 +1249,6 @@ $$;
 REVOKE ALL ON FUNCTION public.mesaviva_is_gm_authorized(text, text) FROM PUBLIC;
 
 -- 7.1 Salvar/Atualizar mapa como Mestre (validando gm_token ou posse da campanha)
-DROP FUNCTION IF EXISTS public.save_map_as_gm(uuid, uuid, text, text, text, jsonb, text);
-DROP FUNCTION IF EXISTS public.save_map_as_gm(text, text, text, text, text, jsonb, text);
 CREATE OR REPLACE FUNCTION public.save_map_as_gm(
   p_campaign_id text,
   p_map_id text,
@@ -1181,6 +1288,7 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION public.save_map_as_gm(text, text, text, text, text, jsonb, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.save_map_as_gm(text, text, text, text, text, jsonb, text) TO anon, authenticated;
 
 -- 7.2 Apagar mapa da campanha (exclusivo do Mestre; seleciona próximo mapa ativo ou NULL)
@@ -1260,6 +1368,7 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION public.delete_campaign_map(text, text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.delete_campaign_map(text, text, text) TO anon, authenticated;
 
 -- 7.3 Definir mapa ativo da campanha automaticamente (exclusivo do Mestre)
@@ -1299,6 +1408,7 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION public.set_active_campaign_map(text, text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.set_active_campaign_map(text, text, text) TO anon, authenticated;
 
 -- 7.4 Movimentação segura de token pelo Jogador (atualiza APENAS x e y do próprio token visível)
@@ -1405,10 +1515,10 @@ $$;
 -- fluxo Supabase sempre passam pelo ProtectedRoute). Risco residual (SEC-23):
 -- a identidade (character_id/player_id) é auto-declarada pelo cliente —
 -- mitigação futura: vincular a auth.uid() via characters.owner_id.
-GRANT EXECUTE ON FUNCTION public.move_own_token(text, text, text, text, text, numeric, numeric) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.move_own_token(text, text, text, text, text, numeric, numeric) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.move_own_token(text, text, text, text, text, numeric, numeric) TO authenticated;
 
 -- 7.5 Registrar livro PDF na sessão (valida código ativo ou posse da campanha — evita RLS em sessions)
-DROP FUNCTION IF EXISTS public.add_session_rulebook(text, text, text, text, text, text, text, text);
 CREATE OR REPLACE FUNCTION public.add_session_rulebook(
   p_id text,
   p_campaign_id text,
@@ -1491,22 +1601,6 @@ REVOKE EXECUTE ON FUNCTION public.add_session_rulebook(text, text, text, text, t
 GRANT EXECUTE ON FUNCTION public.add_session_rulebook(text, text, text, text, text, text, text, text) TO authenticated;
 
 -- 7.5.1 Remover livro PDF da sessão (Mestre ou Jogador na sessão ativa — evita RLS em sessions)
-DO $$
-DECLARE
-  fn record;
-BEGIN
-  FOR fn IN
-    SELECT p.oid::regprocedure AS sig
-    FROM pg_proc p
-    JOIN pg_namespace n ON n.oid = p.pronamespace
-    WHERE n.nspname = 'public'
-      AND p.proname = 'delete_session_rulebook'
-  LOOP
-    EXECUTE format('DROP FUNCTION IF EXISTS %s', fn.sig);
-  END LOOP;
-END;
-$$;
-
 CREATE OR REPLACE FUNCTION public.delete_session_rulebook(
   p_campaign_id text,
   p_rulebook_id text,
@@ -1577,11 +1671,12 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION public.delete_session_rulebook(text, text, text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.delete_session_rulebook(text, text, text, text) TO anon, authenticated;
 ALTER TABLE public.rulebooks REPLICA IDENTITY FULL;
 
 -- 7.6 Gerenciamento de tokens do Jogador no Mapa Tático (criar/editar/apagar
---     APENAS os próprios tokens). espelha supabase/patch_player_tokens.sql.
+--     APENAS os próprios tokens). espelhado em supabase/sync_all.sql.
 --     Regras: sessão ativa da campanha; mapa da campanha; allowlist estrita
 --     (id, label, x, y, size, borderColor/color, imageUrl, imagePath,
 --     conditions); ZERO Base64 ('data:' proibido); campos privilegiados
@@ -1591,21 +1686,6 @@ ALTER TABLE public.rulebooks REPLICA IDENTITY FULL;
 --     criação limitada a 10 tokens por jogador por mapa. Tokens vivem em
 --     maps.data->'tokens'. move_own_token (7.4) já aplica a mesma regra de
 --     propriedade e permanece inalterado.
-DO $$
-DECLARE
-  v_fn record;
-BEGIN
-  FOR v_fn IN
-    SELECT p.oid::regprocedure AS sig
-    FROM pg_proc p
-    JOIN pg_namespace n ON n.oid = p.pronamespace
-    WHERE n.nspname = 'public'
-      AND p.proname IN ('upsert_player_token', 'delete_player_token')
-  LOOP
-    EXECUTE 'DROP FUNCTION ' || v_fn.sig;
-  END LOOP;
-END $$;
-
 CREATE OR REPLACE FUNCTION public.upsert_player_token(
   p_campaign_id  text,
   p_session_code text,
@@ -1954,7 +2034,10 @@ $$;
 -- Mesma política das demais RPCs de sessão desta aplicação (a identidade é
 -- auto-declarada, mas toda mutation exige sessão ativa + propriedade do
 -- token — ver SEC-23 em move_own_token).
+REVOKE ALL ON FUNCTION public.upsert_player_token(text, text, text, text, text, jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.upsert_player_token(text, text, text, text, text, jsonb) TO anon, authenticated;
+
+REVOKE ALL ON FUNCTION public.delete_player_token(text, text, text, text, text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.delete_player_token(text, text, text, text, text, text) TO anon, authenticated;
 
 -- Recarrega o cache do PostgREST após atualizar tabelas/funções

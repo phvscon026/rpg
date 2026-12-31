@@ -65,7 +65,17 @@ export function PdfReaderCore({
   className = '',
 }: PdfReaderCoreProps) {
   const numPages = pdfDoc.numPages;
-  const [prefs, setPrefs] = useState<PdfViewerPreferences>(() => loadPdfPreferences(storageKey));
+  const [prefs, setPrefs] = useState<PdfViewerPreferences>(() => {
+    const loaded = loadPdfPreferences(storageKey);
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      return {
+        ...loaded,
+        fitMode: 'width',
+        layoutMode: loaded.layoutMode === 'double' ? 'continuous' : loaded.layoutMode,
+      };
+    }
+    return loaded;
+  });
   const [internalPage, setInternalPage] = useState(controlledPage ?? 1);
   const currentPage = Math.max(1, Math.min(numPages, controlledPage ?? internalPage));
 
@@ -134,8 +144,9 @@ export function PdfReaderCore({
       const isLandscape = rotation === 90 || rotation === 270;
       const pageW = isLandscape ? baseSize.height : baseSize.width;
       const pageH = isLandscape ? baseSize.width : baseSize.height;
-      const availW = Math.max(240, container.clientWidth - 40);
-      const availH = Math.max(300, container.clientHeight - 40);
+      const isCompact = container.clientWidth < 768;
+      const availW = Math.max(220, container.clientWidth - (isCompact ? 16 : 40));
+      const availH = Math.max(280, container.clientHeight - (isCompact ? 20 : 40));
 
       if (mode === 'width') {
         const divisor = layout === 'double' ? pageW * 2 + 16 : pageW;
@@ -485,8 +496,8 @@ export function PdfReaderCore({
         focusMode ? 'fixed inset-0 z-50 h-dvh w-screen bg-canvas safe-inset-padding overscroll-none' : 'h-full'
       } ${className}`}
     >
-      {/* Toolbar Enxuta */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-surface border-b border-subtle relative z-30">
+      {/* Toolbar Enxuta (rolagem horizontal limpa no mobile sem cortar botões) */}
+      <div className="flex flex-nowrap md:flex-wrap items-center justify-between gap-2 px-2.5 sm:px-3 py-2 bg-surface border-b border-subtle relative z-30 overflow-x-auto no-scrollbar shrink-0">
         {/* Esquerda: Miniaturas + Navegação de página */}
         <div className="flex items-center gap-1.5">
           <button

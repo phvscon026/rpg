@@ -1697,7 +1697,8 @@ $$;
 -- A tabela sessions NUNCA é acessível diretamente por anon/authenticated
 -- (impede leitura direta do gm_token). Todo acesso passa pelas funções
 -- SECURITY DEFINER acima. Nenhuma política consulta public.sessions
--- diretamente — todas usam has_active_session/is_session_code_active.
+-- diretamente — as políticas usam has_active_session; as RPCs usam
+-- is_session_code_active/mesaviva_is_gm_authorized.
 
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.campaigns ENABLE ROW LEVEL SECURITY;
@@ -1974,16 +1975,21 @@ REVOKE ALL ON public.session_join_attempts FROM anon, authenticated;
 
 -- ---------------------------------------------------------------------------
 -- GRANTs de EXECUTE — explícitos, função por função.
--- has_active_session / is_session_code_active: MANTÊM anon+authenticated
--- porque as expressões das políticas RLS são avaliadas como o papel que
--- consulta (anon na projeção) e precisam de EXECUTE mesmo em função
--- SECURITY DEFINER.
+-- has_active_session: MANTÉM anon+authenticated porque as expressões das
+-- políticas RLS são avaliadas como o papel que consulta (anon na projeção)
+-- e precisam de EXECUTE mesmo em função SECURITY DEFINER.
 -- ---------------------------------------------------------------------------
 REVOKE ALL ON FUNCTION public.has_active_session(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.has_active_session(text) TO anon, authenticated;
 
-REVOKE ALL ON FUNCTION public.is_session_code_active(text, text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.is_session_code_active(text, text) TO anon, authenticated;
+-- AppSec (SEC-21): nenhuma política RLS usa is_session_code_active (as
+-- políticas usam has_active_session) e o frontend NUNCA a chama diretamente
+-- (verificado em src/). Quem a consome (add_session_rulebook /
+-- delete_session_rulebook) é SECURITY DEFINER e a chama internamente — o
+-- GRANT de anon é desnecessário. REMOVIDO para eliminar o oráculo de
+-- enumeração de códigos de mesa sem rate limiting.
+REVOKE ALL ON FUNCTION public.is_session_code_active(text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.is_session_code_active(text, text) TO authenticated;
 
 -- AppSec (SEC-21): sem GRANT para anon (oráculo de código eliminado).
 REVOKE ALL ON FUNCTION public.get_session_public_status(text, text) FROM PUBLIC, anon;
@@ -2030,9 +2036,6 @@ GRANT EXECUTE ON FUNCTION public.delete_campaign_map(text, text, text) TO anon, 
 
 REVOKE ALL ON FUNCTION public.set_active_campaign_map(text, text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.set_active_campaign_map(text, text, text) TO anon, authenticated;
-
-REVOKE ALL ON FUNCTION public.move_own_token(text, text, text, text, text, numeric, numeric) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.move_own_token(text, text, text, text, text, numeric, numeric) TO anon, authenticated;
 
 -- AppSec (SEC-22): registro de livros restrito a authenticated (o upload no
 -- frontend ocorre em contexto autenticado; quem possui o código da mesa não

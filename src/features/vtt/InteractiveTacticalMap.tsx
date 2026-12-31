@@ -189,9 +189,11 @@ export function InteractiveTacticalMap({
   const blobImageUrl = useBlobUrl(activeMap?.imageBlobId);
   const mapImageUrl = blobImageUrl || assetUrl(activeMap?.imageUrl) || null;
 
-  // Modo Expandido (fullscreen modal) + Painéis recolhíveis
+  // Modo Expandido (fullscreen modal) + Painéis recolhíveis (fechados por padrão no mobile para maximizar o mapa)
   const [expanded, setExpanded] = useState(initialExpanded);
-  const [sidePanelOpen, setSidePanelOpen] = useState(isGm);
+  const [sidePanelOpen, setSidePanelOpen] = useState(
+    () => isGm && (typeof window === 'undefined' || window.innerWidth >= 768),
+  );
   const [sideTab, setSideTab] = useState<'inspector' | 'tokens' | 'grid'>('tokens');
   const [showInitiativeOnTv, setShowInitiativeOnTv] = useState(true);
 
@@ -1259,8 +1261,8 @@ export function InteractiveTacticalMap({
           : 'flex flex-col gap-2.5 h-[calc(100dvh-140px)] min-h-[520px] text-ink'
       }
     >
-      {/* Barra Superior Compacta e Completa */}
-      <div className="p-2 rounded-lg bg-surface border border-strong flex flex-wrap items-center justify-between gap-2 shrink-0">
+      {/* Barra Superior Compacta e Completa (rolagem horizontal limpa no mobile) */}
+      <div className="p-1.5 sm:p-2 rounded-lg bg-surface border border-strong flex flex-nowrap md:flex-wrap items-center justify-between gap-2 shrink-0 overflow-x-auto no-scrollbar">
         {/* Esquerda: Seletor de Mapa + Novo Mapa + Apagar Mapa (Mestre) OU Nome do Mapa Ao Vivo (Jogador) */}
         <div className="flex items-center gap-1.5 min-w-0">
           {isGm ? (
@@ -1749,14 +1751,15 @@ export function InteractiveTacticalMap({
                 onSelectToken={(id) => {
                   setSelectedTokenId(id);
                   if (id) {
-                    if (isGm) {
-                      setSidePanelOpen(true);
-                      setSideTab('inspector');
-                    } else {
-                      // Jogador: seleciona apenas os próprios tokens (os demais
-                      // são pointer-events-none via canControlTokenFn)
-                      setPlayerPanelOpen(true);
-                      setPlayerPanelTab('inspector');
+                    const isDesktop = typeof window === 'undefined' || window.innerWidth >= 768;
+                    if (isDesktop) {
+                      if (isGm) {
+                        setSidePanelOpen(true);
+                        setSideTab('inspector');
+                      } else {
+                        setPlayerPanelOpen(true);
+                        setPlayerPanelTab('inspector');
+                      }
                     }
                   }
                 }}
@@ -1803,6 +1806,45 @@ export function InteractiveTacticalMap({
             </div>
           )}
 
+          {/* Mini barra flutuante no mobile quando um token é selecionado com 1 toque */}
+          {selectedToken && (isGm || canControlToken(selectedToken, mapSession)) && (
+            <div
+              className="md:hidden absolute bottom-14 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface border border-brass text-xs shadow-xl max-w-[calc(100%-1.5rem)]"
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <span
+                className="w-2.5 h-2.5 rounded-full shrink-0"
+                style={{ backgroundColor: selectedToken.borderColor }}
+              />
+              <span className="font-bold text-ink truncate max-w-[130px]">
+                {selectedToken.label}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (isGm) {
+                    setSidePanelOpen(true);
+                    setSideTab('inspector');
+                  } else {
+                    setPlayerPanelOpen(true);
+                    setPlayerPanelTab('inspector');
+                  }
+                }}
+                className="h-7 px-2.5 rounded bg-brass text-canvas font-bold shrink-0 cursor-pointer"
+              >
+                Inspecionar
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedTokenId(null)}
+                aria-label="Desselecionar token"
+                className="w-7 h-7 rounded bg-inset text-ink-secondary flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
           {/* Controles Rápidos de Zoom no canto inferior esquerdo */}
           <div
             className="absolute bottom-3 left-3 z-30 flex items-center gap-1 p-1 rounded-md bg-surface border border-strong text-xs"
@@ -1844,9 +1886,24 @@ export function InteractiveTacticalMap({
           </div>
         </div>
 
-        {/* Drawer Lateral Recolhível (Exclusivo do Mestre: Inspetor / Tokens / Grade) */}
+        {/* Drawer Lateral Recolhível (Desktop: sidebar | Mobile: Bottom Sheet) */}
         {isGm && sidePanelOpen && activeMap && (
-          <aside className="w-[280px] shrink-0 rounded-lg bg-surface border border-strong flex flex-col overflow-hidden">
+          <aside className="fixed inset-x-0 bottom-0 z-40 max-h-[75dvh] rounded-t-xl border-t border-strong bg-surface flex flex-col overflow-hidden safe-pb shadow-2xl md:static md:inset-auto md:z-auto md:w-[280px] md:max-h-none md:shrink-0 md:rounded-lg md:border md:shadow-none">
+            {/* Cabeçalho mobile do Bottom Sheet */}
+            <div className="md:hidden flex items-center justify-between px-3.5 py-2 border-b border-subtle bg-inset shrink-0">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-ink-secondary">
+                Controles do Mapa
+              </span>
+              <button
+                type="button"
+                onClick={() => setSidePanelOpen(false)}
+                aria-label="Fechar painel do mapa"
+                className="w-8 h-8 rounded-md bg-surface border border-strong text-ink-secondary flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
             {/* Abas do Drawer */}
             <div className="grid grid-cols-3 border-b border-subtle bg-inset text-[11px] font-bold">
               {(

@@ -258,6 +258,24 @@
   padding-left: var(--safe-left);
   padding-right: var(--safe-right);
 }
+
+/* Barra horizontal limpa sem scrollbar visível (toolbars e abas mobile) */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Superfície tática do mapa: bloqueia gestos nativos do navegador exclusivamente no viewport */
+.tactical-surface {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  overscroll-behavior: none;
+}
 .safe-inset-padding {
   padding-top: max(0.625rem, var(--safe-top));
   padding-bottom: max(0.625rem, var(--safe-bottom));

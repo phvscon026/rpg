@@ -23,6 +23,7 @@ export function PdfLibrary({ campaignId, heightClassName }: PdfLibraryProps) {
   const [openTabs, setOpenTabs] = useState<OpenPdfTab[]>([]);
   const [activeBookId, setActiveBookId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [mobileFilesOpen, setMobileFilesOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<PdfBook | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -73,6 +74,7 @@ export function PdfLibrary({ campaignId, heightClassName }: PdfLibraryProps) {
       return [...prev, { bookId: book.id, page: book.lastPage || 1 }];
     });
     setActiveBookId(book.id);
+    setMobileFilesOpen(false);
   }
 
   function closeTab(bookId: string) {
@@ -110,20 +112,16 @@ export function PdfLibrary({ campaignId, heightClassName }: PdfLibraryProps) {
   const activeTab = openTabs.find((t) => t.bookId === activeBookId) ?? null;
   const activeBook = books?.find((b) => b.id === activeTab?.bookId) ?? null;
 
-  return (
-    <div
-      className={`grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-4 ${
-        heightClassName ?? 'h-[calc(100dvh-140px)] min-h-[540px]'
-      }`}
-    >
-      <Card className="flex flex-col overflow-hidden">
-        <div className="p-3 border-b border-subtle flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <BookOpen className="w-4 h-4 text-brass" />
-            <h3 className="text-[11px] font-bold uppercase tracking-widest text-ink-secondary tabular-stat">
-              Livros ({books?.length ?? 0})
-            </h3>
-          </div>
+  const bookListContent = (
+    <>
+      <div className="p-3 border-b border-subtle flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2">
+          <BookOpen className="w-4 h-4 text-brass" />
+          <h3 className="text-[11px] font-bold uppercase tracking-widest text-ink-secondary tabular-stat">
+            Livros ({books?.length ?? 0})
+          </h3>
+        </div>
+        <div className="flex items-center gap-1.5">
           <Button
             variant="primary"
             size="sm"
@@ -133,82 +131,130 @@ export function PdfLibrary({ campaignId, heightClassName }: PdfLibraryProps) {
           >
             PDF
           </Button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="application/pdf,.pdf"
-            multiple
-            className="hidden"
-            onChange={handleUpload}
-          />
+          <button
+            type="button"
+            onClick={() => setMobileFilesOpen(false)}
+            aria-label="Fechar lista de arquivos"
+            className="lg:hidden w-8 h-8 rounded-md bg-inset border border-strong text-ink-secondary flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
+      </div>
 
-        <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
-          {!books || books.length === 0 ? (
-            <div className="p-5 text-center space-y-3">
-              <FileUp className="w-7 h-7 text-ink-muted mx-auto" />
-              <p className="text-xs text-ink-secondary">
-                Envie livros de regras em PDF. Eles ficam salvos localmente no IndexedDB para consulta
-                instantânea offline.
-              </p>
-              <Button
-                variant="secondary"
-                size="sm"
-                fullWidth
-                onClick={() => fileInputRef.current?.click()}
+      <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
+        {!books || books.length === 0 ? (
+          <div className="p-5 text-center space-y-3">
+            <FileUp className="w-7 h-7 text-ink-muted mx-auto" />
+            <p className="text-xs text-ink-secondary">
+              Envie livros de regras em PDF. Eles ficam salvos localmente no IndexedDB para consulta
+              instantânea offline.
+            </p>
+            <Button
+              variant="secondary"
+              size="sm"
+              fullWidth
+              onClick={() => fileInputRef.current?.click()}
+            >
+              Carregar PDFs
+            </Button>
+          </div>
+        ) : (
+          books.map((book) => {
+            const isOpen = openTabs.some((t) => t.bookId === book.id);
+            const isActive = activeBookId === book.id;
+            const sizeMb = (book.fileSize / (1024 * 1024)).toFixed(1);
+            return (
+              <div
+                key={book.id}
+                className={`group flex items-center justify-between gap-1.5 rounded-md border p-2.5 transition-colors ${
+                  isActive
+                    ? 'bg-brass-soft border-brass border-l-[3px]'
+                    : 'bg-inset border-subtle hover:border-strong'
+                }`}
               >
-                Carregar PDFs
-              </Button>
-            </div>
-          ) : (
-            books.map((book) => {
-              const isOpen = openTabs.some((t) => t.bookId === book.id);
-              const isActive = activeBookId === book.id;
-              const sizeMb = (book.fileSize / (1024 * 1024)).toFixed(1);
-              return (
-                <div
-                  key={book.id}
-                  className={`group flex items-center justify-between gap-1.5 rounded-md border p-2.5 transition-colors ${
-                    isActive
-                      ? 'bg-brass-soft border-brass border-l-[3px]'
-                      : 'bg-inset border-subtle hover:border-strong'
-                  }`}
+                <button
+                  type="button"
+                  onClick={() => openBookInTab(book)}
+                  className="flex-1 text-left min-w-0 cursor-pointer"
                 >
-                  <button
-                    type="button"
-                    onClick={() => openBookInTab(book)}
-                    className="flex-1 text-left min-w-0 cursor-pointer"
-                  >
-                    <div className="text-xs font-bold text-ink truncate">{book.title}</div>
-                    <div className="text-[10px] text-ink-secondary mt-0.5 tabular-stat">
-                      {sizeMb} MB • p. {book.lastPage || 1}
-                      {isOpen ? ' • Aberto' : ''}
-                    </div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setDeleteTarget(book);
-                    }}
-                    title={`Remover "${book.title}"`}
-                    aria-label={`Remover PDF ${book.title}`}
-                    className="p-1.5 rounded text-ink-secondary hover:text-[#E88A87] hover:bg-crimson-soft cursor-pointer transition-colors shrink-0"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              );
-            })
-          )}
+                  <div className="text-xs font-bold text-ink truncate">{book.title}</div>
+                  <div className="text-[10px] text-ink-secondary mt-0.5 tabular-stat">
+                    {sizeMb} MB • p. {book.lastPage || 1}
+                    {isOpen ? ' • Aberto' : ''}
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setDeleteTarget(book);
+                  }}
+                  title={`Remover "${book.title}"`}
+                  aria-label={`Remover PDF ${book.title}`}
+                  className="p-1.5 rounded text-ink-secondary hover:text-[#E88A87] hover:bg-crimson-soft cursor-pointer transition-colors shrink-0 touch-target flex items-center justify-center"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            );
+          })
+        )}
+      </div>
+    </>
+  );
+
+  return (
+    <div
+      className={`grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-4 ${
+        heightClassName ?? 'h-[calc(100dvh-140px)] min-h-[540px]'
+      }`}
+    >
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        multiple
+        className="hidden"
+        onChange={handleUpload}
+      />
+
+      {/* Desktop: Sidebar fixa à esquerda */}
+      <Card className="hidden lg:flex flex-col overflow-hidden">{bookListContent}</Card>
+
+      {/* Mobile: Gaveta retrátil de Arquivos */}
+      {mobileFilesOpen && (
+        <div
+          className="lg:hidden fixed inset-0 z-50 bg-black/60 flex"
+          onClick={() => setMobileFilesOpen(false)}
+        >
+          <div
+            className="w-[min(86vw,320px)] h-dvh bg-surface border-r border-strong flex flex-col overflow-hidden safe-pt safe-pb shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {bookListContent}
+          </div>
         </div>
-      </Card>
+      )}
 
       <Card className="flex flex-col overflow-hidden min-h-0">
-        <div className="flex items-center gap-1 px-2 pt-2 bg-inset border-b border-subtle overflow-x-auto">
+        <div className="flex items-center gap-1.5 px-2 py-2 bg-inset border-b border-subtle overflow-x-auto no-scrollbar shrink-0">
+          {/* Botão mobile para abrir a gaveta de Arquivos */}
+          <button
+            type="button"
+            onClick={() => setMobileFilesOpen(true)}
+            className="lg:hidden h-8 px-2.5 rounded-md bg-brass-soft border border-brass text-brass text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>Arquivos ({books?.length ?? 0})</span>
+          </button>
+
           {openTabs.length === 0 ? (
-            <div className="px-3 py-2 text-xs text-ink-muted">
-              Nenhuma aba aberta — clique em um livro à esquerda para abrir
+            <div className="px-2 py-1 text-xs text-ink-muted truncate">
+              <span className="hidden lg:inline">
+                Nenhuma aba aberta — clique em um livro à esquerda para abrir
+              </span>
+              <span className="lg:hidden">Toque em Arquivos para abrir um PDF</span>
             </div>
           ) : (
             openTabs.map((tab) => {

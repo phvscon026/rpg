@@ -48,7 +48,7 @@ export function Modal({
           initial="initial"
           animate="animate"
           exit="exit"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 safe-inset-padding overscroll-contain bg-black/65"
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 safe-inset-padding overscroll-contain bg-black/65"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) onClose();
           }}
@@ -59,23 +59,25 @@ export function Modal({
             initial="initial"
             animate="animate"
             exit="exit"
-            className={`w-full ${sizeMap[size]} rounded-lg border border-strong bg-surface text-ink overflow-hidden flex flex-col max-h-[90dvh] shadow-xl`}
+            className={`w-[calc(100%-0.5rem)] sm:w-full ${sizeMap[size]} rounded-lg border border-strong bg-surface text-ink overflow-hidden flex flex-col max-h-[90dvh] shadow-xl`}
           >
-            <div className="flex items-start justify-between gap-4 px-5 py-4 border-b border-subtle bg-inset shrink-0">
-              <div>
-                <h2 className="text-lg font-extrabold tracking-tight text-ink">{title}</h2>
+            <div className="flex items-start justify-between gap-3 sm:gap-4 px-4 sm:px-5 py-3.5 sm:py-4 border-b border-subtle bg-inset shrink-0">
+              <div className="min-w-0">
+                <h2 className="text-base sm:text-lg font-extrabold tracking-tight text-ink truncate">
+                  {title}
+                </h2>
                 {subtitle && <p className="text-xs mt-0.5 text-ink-secondary">{subtitle}</p>}
               </div>
               <button
                 type="button"
                 onClick={onClose}
                 aria-label="Fechar"
-                className="p-1.5 rounded-md cursor-pointer transition-colors touch-target flex items-center justify-center text-ink-secondary hover:text-ink hover:bg-elevated border border-transparent hover:border-subtle"
+                className="p-1.5 rounded-md cursor-pointer transition-colors touch-target flex items-center justify-center text-ink-secondary hover:text-ink hover:bg-elevated border border-transparent hover:border-subtle shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-5 overflow-y-auto overscroll-contain">{children}</div>
+            <div className="p-4 sm:p-5 overflow-y-auto overscroll-contain">{children}</div>
           </motion.div>
         </motion.div>
       )}

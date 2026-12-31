@@ -679,8 +679,8 @@ export function TableRoomPage() {
             </div>
           </div>
 
-          {/* Direita: Código da Mesa + Ações específicas por papel */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          {/* Direita: Código da Mesa + Ações específicas por papel (rolagem limpa no mobile) */}
+          <div className="flex items-center gap-1.5 shrink-0 overflow-x-auto no-scrollbar max-w-full">
             {isGm ? (
               <>
                 <button
@@ -809,12 +809,12 @@ export function TableRoomPage() {
           </div>
         </div>
 
-        {/* Barra de Abas Internas da Mesa (filtradas estritamente pelo papel) */}
+        {/* Barra de Abas Internas da Mesa (filtradas estritamente pelo papel, alvos confortáveis >= 40px no mobile) */}
         <div
-          className="border-t px-3 sm:px-5 py-1.5"
+          className="border-t px-2.5 sm:px-5 py-1.5"
           style={{ borderColor: 'var(--room-border)' }}
         >
-          <div className="max-w-[1600px] mx-auto flex items-center gap-1 overflow-x-auto">
+          <div className="max-w-[1600px] mx-auto flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             {isGm ? (
               (
                 [
@@ -834,7 +834,7 @@ export function TableRoomPage() {
                     key={tab.id}
                     type="button"
                     onClick={() => setGmTab(tab.id)}
-                    className="h-8 px-3 rounded-md text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                    className="h-10 sm:h-8 px-3 rounded-md text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
                     style={
                       active
                         ? {
@@ -872,7 +872,7 @@ export function TableRoomPage() {
                     key={tab.id}
                     type="button"
                     onClick={() => setPlayerTab(tab.id)}
-                    className="h-8 px-3 rounded-md text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                    className="h-10 sm:h-8 px-3 rounded-md text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
                     style={
                       active
                         ? {
