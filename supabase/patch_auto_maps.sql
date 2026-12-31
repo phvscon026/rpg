@@ -142,8 +142,8 @@ GRANT EXECUTE ON FUNCTION public.set_active_campaign_map(text, text, text) TO an
 -- 5. RPC: Apagar mapa da campanha sem falhas de FK/Storage (somente Mestre)
 CREATE OR REPLACE FUNCTION public.delete_campaign_map(
   p_campaign_id text,
-  p_map_id text,
-  p_gm_token text DEFAULT NULL
+  p_gm_token text,
+  p_map_id text
 )
 RETURNS jsonb
 LANGUAGE plpgsql

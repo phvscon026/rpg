@@ -3,12 +3,16 @@ import { assetUrl } from '../../utils/api';
 import { computeNormalizedWheelZoomFactor } from '../../utils/platform';
 import { canControlToken, sanitizeMapForPlayers, type MapSessionContext } from '../../lib/mapPermissions';
 import { broadcastToTable } from '../../services/supabase/realtime';
-import { uploadAsset } from '../../services/supabase/storage';
+import { isSupabaseConfigured } from '../../services/supabase/client';
+import { deleteAssets, uploadAsset } from '../../services/supabase/storage';
 import {
   deleteCampaignMapRemote,
+  deletePlayerTokenRemote,
   moveOwnTokenRemote,
   setActiveCampaignMapRemote,
   upsertMapRemote,
+  upsertPlayerTokenRemote,
+  type PlayerTokenPayload,
 } from '../../services/supabase/sync';
 import { useSessionStore } from '../../stores/useSessionStore';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -59,6 +63,7 @@ import type {
   TokenSize,
 } from '../../types';
 import { FogCanvas, type FogBrushMode, type FogCanvasHandle } from './FogCanvas';
+import { PlayerTokenPanel, type PlayerTokenDraft } from './PlayerTokenPanel';
 import { TokenLayer } from './TokenLayer';
 
 export interface InteractiveTacticalMapProps {
@@ -115,6 +120,12 @@ export function InteractiveTacticalMap({
     [campaignId],
   );
   const combatSession = useCombatStore((s) => s.session);
+
+  // Ficha ativa do jogador na sessão — reage imediatamente a "Trocar Ficha"
+  const activeCharacter = useMemo(
+    () => (characters ?? []).find((c) => c.id === activeCharacterId) ?? null,
+    [characters, activeCharacterId],
+  );
 
   const [activeMapId, setActiveMapId] = useState<string | null>(null);
 
@@ -174,6 +185,18 @@ export function InteractiveTacticalMap({
   const [customTokenLabel, setCustomTokenLabel] = useState('');
   const [customTokenColor, setCustomTokenColor] = useState('#4C738F');
   const [customTokenSize, setCustomTokenSize] = useState<TokenSize>('medium');
+
+  // Painel e preferências do JOGADOR (Snap local + painel Meus Tokens/Inspetor)
+  const [playerPanelOpen, setPlayerPanelOpen] = useState(false);
+  const [playerPanelTab, setPlayerPanelTab] = useState<'meus' | 'inspector'>('meus');
+  const [playerSnapOverride, setPlayerSnapOverride] = useState<boolean | null>(null);
+  const [playerTokensBusy, setPlayerTokensBusy] = useState(false);
+
+  // Snap do jogador é uma preferência LOCAL (não grava na grade do mapa,
+  // que é exclusiva do Mestre). Ao trocar de mapa, volta a seguir o mapa.
+  useEffect(() => {
+    setPlayerSnapOverride(null);
+  }, [activeMap?.id]);
 
   // Régua e desenho tático em andamento
   const [ruler, setRuler] = useState<{
@@ -425,11 +448,14 @@ export function InteractiveTacticalMap({
       if (key === 'v') setTool('select');
       else if (key === 'h') setTool('pan');
       else if (key === 'r') setTool('ruler');
-      else if (key === 'f') {
+      // Névoa, desenho e grade são exclusivos do Mestre — o jogador nunca
+      // os ativa por atalho (e estes atalhos nunca disparam com foco em
+      // INPUT/TEXTAREA/SELECT/contentEditable, guarda isEditableElement).
+      else if (key === 'f' && isGm) {
         if (activeMap && !activeMap.fogEnabled) void patchMap({ fogEnabled: true }, { immediateServerSync: true });
         setTool((prev) => (prev === 'fog-reveal' ? 'fog-hide' : 'fog-reveal'));
-      } else if (key === 'd') setTool('draw');
-      else if (key === 'g') {
+      } else if (key === 'd' && isGm) setTool('draw');
+      else if (key === 'g' && isGm) {
         setSidePanelOpen(true);
         setSideTab('grid');
       }
@@ -445,7 +471,7 @@ export function InteractiveTacticalMap({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [expanded, selectedTokenId, spacePressed, activeMap, patchMap]);
+  }, [expanded, selectedTokenId, spacePressed, activeMap, patchMap, isGm]);
 
   function getMapCoordsFromClient(clientX: number, clientY: number) {
     const rect = viewportRef.current?.getBoundingClientRect();
@@ -576,6 +602,261 @@ export function InteractiveTacticalMap({
         x,
         y,
       });
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Fluxo de tokens do JOGADOR — criar/editar/remover APENAS tokens próprios.
+  // Padrão: atualização otimista local (IndexedDB) + Broadcast com a identidade
+  // do remetente (receptores validam a propriedade via mergePlayerMapUpdate) +
+  // RPC SECURITY DEFINER no Supabase. Rejeição do servidor => rollback local +
+  // broadcast de reversão + toast de erro. Zero Base64: imagens vão para o
+  // bucket mesaviva-files via uploadAsset (magic bytes, SVG bloqueado).
+  // -------------------------------------------------------------------------
+
+  type PlayerTokenCreateDraft = PlayerTokenDraft & {
+    avatarBlobId?: string;
+    imageUrl?: string;
+    imagePath?: string | null;
+  };
+
+  function playerTokenPayload(token: MapToken): PlayerTokenPayload {
+    return {
+      id: token.id,
+      label: token.label,
+      x: Math.round(token.x),
+      y: Math.round(token.y),
+      size: token.size,
+      borderColor: token.borderColor,
+      imageUrl: token.imageUrl ?? '',
+      imagePath: token.imagePath ?? '',
+      conditions: [...token.conditions],
+    };
+  }
+
+  const broadcastPlayerMapUpdate = useCallback(
+    (map: TacticalMapData) => {
+      const sanitized = sanitizeMapForPlayers({
+        ...map,
+        imageBlobId: undefined,
+        fogMaskBlobId: undefined,
+      });
+      const payload = {
+        campaignId: map.campaignId,
+        map: sanitized,
+        showInitiativeBar: showInitiativeOnTv,
+        senderRole: 'player' as const,
+        senderPlayerId: playerId,
+        senderCharacterId: activeCharacterId,
+      };
+      void broadcastToTable(map.campaignId, 'map:updated', payload);
+      if (roomCode) {
+        void broadcastToTable(roomCode, 'map:updated', payload);
+      }
+    },
+    [showInitiativeOnTv, playerId, activeCharacterId, roomCode],
+  );
+
+  async function persistPlayerTokenChange(
+    previousMap: TacticalMapData,
+    nextMap: TacticalMapData,
+    rpcCall: () => Promise<unknown>,
+    failureMessage: string,
+  ): Promise<boolean> {
+    setPlayerTokensBusy(true);
+    try {
+      // 1. Otimista: reflete imediatamente no dispositivo local.
+      await db.maps.put(nextMap);
+      // 2. Instantâneo: Broadcast para Mestre, outros jogadores e Projeção.
+      broadcastPlayerMapUpdate(nextMap);
+      // 3. Persistência: RPC validada por sessão ativa + propriedade do token.
+      if (!isSupabaseConfigured || !roomCode) {
+        // Modo local/offline — mantém apenas no dispositivo (mesma política
+        // silenciosa de moveOwnTokenRemote quando o servidor não está disponível).
+        console.debug('[ProjetoRPG] Token salvo localmente (servidor indisponível).');
+        return true;
+      }
+      await rpcCall();
+      return true;
+    } catch (err) {
+      // Rollback completo quando o servidor rejeita (permissão, limite, payload).
+      await db.maps.put(previousMap);
+      broadcastPlayerMapUpdate(previousMap);
+      showMapNotice(err instanceof Error ? err.message : failureMessage);
+      return false;
+    } finally {
+      setPlayerTokensBusy(false);
+    }
+  }
+
+  async function createPlayerToken(draft: PlayerTokenCreateDraft) {
+    if (isGm || !activeMap) return;
+    const center = getVisibleMapCenter();
+    const created: MapToken = {
+      id: `tok-${generateUUID().slice(0, 8)}`,
+      label: draft.label.trim().slice(0, 60) || 'Token',
+      kind: 'player',
+      ownerPlayerId: playerId,
+      ownerCharacterId: activeCharacterId,
+      sourceId: activeCharacterId ?? undefined,
+      x: center.x,
+      y: center.y,
+      size: draft.size,
+      borderColor: draft.borderColor,
+      avatarBlobId: draft.avatarBlobId,
+      imageUrl: draft.imageUrl,
+      imagePath: draft.imagePath ?? null,
+      conditions: [],
+      hidden: false,
+    };
+    const previousMap = activeMap;
+    const nextMap: TacticalMapData = {
+      ...activeMap,
+      tokens: [...activeMap.tokens, created],
+      updatedAt: Date.now(),
+    };
+    const ok = await persistPlayerTokenChange(
+      previousMap,
+      nextMap,
+      () =>
+        upsertPlayerTokenRemote({
+          campaignId: activeMap.campaignId,
+          sessionCode: roomCode ?? '',
+          mapId: activeMap.id,
+          playerId,
+          characterId: activeCharacterId,
+          token: playerTokenPayload(created),
+        }),
+      'Não foi possível criar o token.',
+    );
+    if (ok) {
+      setSelectedTokenId(created.id);
+      setPlayerPanelTab('inspector');
+      showMapNotice(`Token "${created.label}" adicionado ao mapa.`);
+    }
+  }
+
+  async function updatePlayerToken(tokenId: string, patch: Partial<MapToken>) {
+    if (isGm || !activeMap) return;
+    const target = activeMap.tokens.find((t) => t.id === tokenId);
+    if (!target || !canControlToken(target, mapSession)) return;
+    const nextToken: MapToken = { ...target, ...patch };
+    const previousMap = activeMap;
+    const nextMap: TacticalMapData = {
+      ...activeMap,
+      tokens: activeMap.tokens.map((t) => (t.id === tokenId ? nextToken : t)),
+      updatedAt: Date.now(),
+    };
+    await persistPlayerTokenChange(
+      previousMap,
+      nextMap,
+      () =>
+        upsertPlayerTokenRemote({
+          campaignId: activeMap.campaignId,
+          sessionCode: roomCode ?? '',
+          mapId: activeMap.id,
+          playerId,
+          characterId: activeCharacterId,
+          token: playerTokenPayload(nextToken),
+        }),
+      'Não foi possível salvar as alterações do token.',
+    );
+  }
+
+  async function removePlayerToken(tokenId: string) {
+    if (isGm || !activeMap) return;
+    const target = activeMap.tokens.find((t) => t.id === tokenId);
+    if (!target || !canControlToken(target, mapSession)) return;
+    const previousMap = activeMap;
+    const nextMap: TacticalMapData = {
+      ...activeMap,
+      tokens: activeMap.tokens.filter((t) => t.id !== tokenId),
+      updatedAt: Date.now(),
+    };
+    if (selectedTokenId === tokenId) setSelectedTokenId(null);
+    const ok = await persistPlayerTokenChange(
+      previousMap,
+      nextMap,
+      async () => {
+        const result = await deletePlayerTokenRemote({
+          campaignId: activeMap.campaignId,
+          sessionCode: roomCode ?? '',
+          mapId: activeMap.id,
+          tokenId,
+          playerId,
+          characterId: activeCharacterId,
+        });
+        // Limpa a imagem órfã no Storage somente se nenhum outro token da
+        // campanha a referenciar (can_delete_storage vem do banco).
+        if (result.can_delete_storage && result.image_path) {
+          try {
+            await deleteAssets([result.image_path]);
+          } catch {
+            // Storage falhou — o token já foi removido do mapa
+          }
+        }
+      },
+      'Não foi possível remover o token.',
+    );
+    if (ok) showMapNotice(`Token "${target.label}" removido do mapa.`);
+  }
+
+  function centerOnToken(token: MapToken) {
+    const el = viewportRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    setPan({
+      x: rect.width / 2 - token.x * scaleRef.current,
+      y: rect.height / 2 - token.y * scaleRef.current,
+    });
+  }
+
+  /** Atalho da ficha ativa: coloca o token no mapa ou centraliza/seleciona o existente. */
+  async function placeCharacterToken() {
+    if (isGm || !activeMap || !activeCharacterId) return;
+    const existing = activeMap.tokens.find(
+      (t) =>
+        t.kind === 'player' &&
+        !t.hidden &&
+        (t.ownerCharacterId === activeCharacterId || t.sourceId === activeCharacterId),
+    );
+    if (existing) {
+      setSelectedTokenId(existing.id);
+      setPlayerPanelTab('inspector');
+      centerOnToken(existing);
+      return;
+    }
+    await createPlayerToken({
+      label: activeCharacter ? activeCharacter.name.split(' ')[0] : 'Meu Personagem',
+      size: activeCharacter?.tokenSize ?? 'medium',
+      borderColor: activeCharacter?.avatarColor ?? '#C99A3E',
+      avatarBlobId: activeCharacter?.tokenBlobId ?? activeCharacter?.avatarBlobId,
+      imageUrl: activeCharacter?.tokenUrl ?? activeCharacter?.avatarUrl,
+    });
+  }
+
+  /** Upload real da imagem do token do jogador (Supabase Storage, zero Base64). */
+  async function handleUploadPlayerTokenImage(tokenId: string, file: File) {
+    if (isGm || !activeMap) return;
+    const target = activeMap.tokens.find((t) => t.id === tokenId);
+    if (!target || !canControlToken(target, mapSession)) return;
+    setPlayerTokensBusy(true);
+    try {
+      const blobId = await saveBlob(file, `tok-img-${tokenId}`);
+      let imageUrl: string | undefined;
+      let imagePath: string | null = null;
+      try {
+        const uploaded = await uploadAsset('tokens', file, `tok-${tokenId}-${file.name}`);
+        if (uploaded) {
+          imageUrl = uploaded.url;
+          imagePath = uploaded.path;
+        }
+      } catch {
+        // Offline — mantém apenas o blob local (IndexedDB)
+      }
+      await updatePlayerToken(tokenId, { avatarBlobId: blobId, imageUrl, imagePath });
+    } finally {
+      setPlayerTokensBusy(false);
     }
   }
 
@@ -892,6 +1173,8 @@ export function InteractiveTacticalMap({
   }
 
   const selectedToken = activeMap?.tokens.find((t) => t.id === selectedTokenId) ?? null;
+  // Snap efetivo: preferência local do jogador tem prioridade; senão segue o mapa
+  const effectiveSnap = playerSnapOverride ?? (activeMap?.snapToGrid ?? true);
   const activeTurnCombatant = combatSession?.active
     ? combatSession.combatants[combatSession.turnIndex] ?? null
     : null;
@@ -1102,6 +1385,45 @@ export function InteractiveTacticalMap({
               >
                 <span className="hidden lg:inline">Projeção</span>
               </Button>
+            </>
+          )}
+
+          {/* Jogador: Snap (preferência local) + Painel de Meus Tokens/Inspetor */}
+          {!isGm && activeMap && (
+            <>
+              <button
+                type="button"
+                onClick={() =>
+                  setPlayerSnapOverride((prev) => !(prev ?? (activeMap.snapToGrid ?? true)))
+                }
+                title="Alinhar seus tokens à grade (Snap — segure Shift para mover livre)"
+                className={`h-8 px-2 rounded-md border text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                  effectiveSnap
+                    ? 'bg-brass-soft border-brass text-brass'
+                    : 'bg-inset border-subtle text-ink-secondary'
+                }`}
+              >
+                <Magnet className="w-3.5 h-3.5" />
+                <span className="hidden xl:inline">Snap</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPlayerPanelOpen((v) => !v)}
+                title={playerPanelOpen ? 'Recolher painel de tokens' : 'Meus Tokens / Inspetor'}
+                className={`h-8 px-2 rounded-md border text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                  playerPanelOpen
+                    ? 'bg-brass-soft border-brass text-brass'
+                    : 'border-strong bg-inset text-ink-secondary hover:text-ink'
+                }`}
+              >
+                {playerPanelOpen ? (
+                  <PanelRightClose className="w-3.5 h-3.5" />
+                ) : (
+                  <PanelRightOpen className="w-3.5 h-3.5" />
+                )}
+                <span className="hidden lg:inline">Painel</span>
+              </button>
             </>
           )}
 
@@ -1363,20 +1685,26 @@ export function InteractiveTacticalMap({
                 gridSize={activeMap.gridSize}
                 gridOffsetX={activeMap.gridOffsetX ?? 0}
                 gridOffsetY={activeMap.gridOffsetY ?? 0}
-                snapToGrid={activeMap.snapToGrid ?? true}
+                snapToGrid={effectiveSnap}
                 scale={scale}
-                selectedTokenId={isGm ? selectedTokenId : null}
+                selectedTokenId={selectedTokenId}
                 activeTurnSourceId={activeTurnCombatant?.sourceId ?? null}
                 activeTurnName={activeTurnCombatant?.name ?? null}
                 interactive={tool === 'select' && !spacePressed}
                 isPlayerView={!isGm}
                 canControlTokenFn={(tok) => canControlToken(tok, mapSession)}
                 onSelectToken={(id) => {
-                  if (!isGm) return;
                   setSelectedTokenId(id);
                   if (id) {
-                    setSidePanelOpen(true);
-                    setSideTab('inspector');
+                    if (isGm) {
+                      setSidePanelOpen(true);
+                      setSideTab('inspector');
+                    } else {
+                      // Jogador: seleciona apenas os próprios tokens (os demais
+                      // são pointer-events-none via canControlTokenFn)
+                      setPlayerPanelOpen(true);
+                      setPlayerPanelTab('inspector');
+                    }
                   }
                 }}
                 onMoveToken={handleMoveToken}
@@ -2028,6 +2356,33 @@ export function InteractiveTacticalMap({
               )}
             </div>
           </aside>
+        )}
+
+        {/* Painel lateral do JOGADOR — somente Meus Tokens e Inspetor.
+            O token selecionado só é passado quando pertence ao jogador
+            (canControlToken); caso contrário o Inspetor mostra o estado neutro. */}
+        {!isGm && playerPanelOpen && activeMap && (
+          <PlayerTokenPanel
+            map={activeMap}
+            session={mapSession}
+            activeCharacter={activeCharacter}
+            selectedToken={
+              selectedToken && canControlToken(selectedToken, mapSession) ? selectedToken : null
+            }
+            tab={playerPanelTab}
+            onTabChange={setPlayerPanelTab}
+            busy={playerTokensBusy}
+            onPlaceCharacterToken={() => void placeCharacterToken()}
+            onCenterToken={centerOnToken}
+            onSelectToken={(id) => {
+              setSelectedTokenId(id);
+              if (id) setPlayerPanelTab('inspector');
+            }}
+            onCreateToken={(draft) => void createPlayerToken(draft)}
+            onUpdateToken={(tokenId, patch) => void updatePlayerToken(tokenId, patch)}
+            onRemoveToken={(tokenId) => void removePlayerToken(tokenId)}
+            onUploadImage={(tokenId, file) => void handleUploadPlayerTokenImage(tokenId, file)}
+          />
         )}
       </div>
 

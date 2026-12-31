@@ -26,6 +26,8 @@ export interface MapToken {
   avatarBlobId?: string;
   /** URL relativa ou pública do token no Storage */
   imageUrl?: string;
+  /** Caminho do arquivo no bucket mesaviva-files (permite limpeza de imagem órfã) — nunca Base64 */
+  imagePath?: string | null;
   /** PV rápido (uso exclusivo do Mestre para monstros/NPCs — nunca exibido em /mesa) */
   hpCurrent?: number;
   hpMax?: number;

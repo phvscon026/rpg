@@ -4,6 +4,7 @@ import { AlertTriangle, Maximize2, Swords } from 'lucide-react';
 import { db } from '../../db/database';
 import { createTableChannel, postTableMessage, type TableSyncMessage } from '../../lib/broadcast';
 import { canControlToken, sanitizeMapForPlayers } from '../../lib/mapPermissions';
+import { isPlayerOriginatedUpdate, mergePlayerMapUpdate } from '../../lib/mapSync';
 import { useBlobUrl } from '../../lib/useBlobUrl';
 import { subscribeTableChannel } from '../../services/supabase/realtime';
 import { fetchCampaignMapsRemote, fetchCampaignRemote } from '../../services/supabase/sync';
@@ -172,14 +173,21 @@ export function TableScreenPage() {
                 if (routeCampaignId && payload.map.campaignId !== routeCampaignId) return;
                 setCampaignDeletedNotice(false);
                 const sanitized = sanitizeMapForPlayers(payload.map);
-                setMap((prev) => ({
-                  ...(prev ?? sanitized),
-                  ...sanitized,
-                  imageBlobId:
-                    prev?.id === sanitized.id ? prev.imageBlobId : sanitized.imageBlobId,
-                  fogMaskBlobId:
-                    prev?.id === sanitized.id ? prev.fogMaskBlobId : sanitized.fogMaskBlobId,
-                }));
+                setMap((prev) => {
+                  // AppSec: broadcast originado por jogador só aplica alterações
+                  // nos tokens cujo dono coincide com o remetente.
+                  if (prev && prev.id === sanitized.id && isPlayerOriginatedUpdate(payload)) {
+                    return mergePlayerMapUpdate(prev, sanitized, payload);
+                  }
+                  return {
+                    ...(prev ?? sanitized),
+                    ...sanitized,
+                    imageBlobId:
+                      prev?.id === sanitized.id ? prev.imageBlobId : sanitized.imageBlobId,
+                    fogMaskBlobId:
+                      prev?.id === sanitized.id ? prev.fogMaskBlobId : sanitized.fogMaskBlobId,
+                  };
+                });
               },
               onMapActiveChanged: async (payload) => {
                 if (!payload) return;

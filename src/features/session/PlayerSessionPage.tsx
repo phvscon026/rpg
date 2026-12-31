@@ -2,6 +2,7 @@
 import { useNavigate } from 'react-router-dom';
 import { BookOpen, Dices, LogOut, Map as MapIcon } from 'lucide-react';
 import { db } from '../../db/database';
+import { isPlayerOriginatedUpdate, mergePlayerMapUpdate } from '../../lib/mapSync';
 import {
   registerActiveTableController,
   subscribeTableChannel,
@@ -109,11 +110,18 @@ export function PlayerSessionPage() {
         onMapUpdated: async (payload) => {
           if (!payload?.map || payload.campaignId !== activeCampaignId) return;
           const existing = await db.maps.get(payload.map.id);
-          await db.maps.put({
+          const incoming = {
             ...payload.map,
             imageBlobId: existing?.imageBlobId,
             fogMaskBlobId: existing?.fogMaskBlobId,
-          });
+          };
+          // AppSec: broadcast originado por jogador só aplica alterações nos
+          // tokens cujo dono coincide com o remetente.
+          if (existing && isPlayerOriginatedUpdate(payload)) {
+            await db.maps.put(mergePlayerMapUpdate(existing, incoming, payload));
+            return;
+          }
+          await db.maps.put(incoming);
         },
       },
     });

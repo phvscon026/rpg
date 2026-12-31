@@ -6,6 +6,7 @@ import { pushCharacterToServer } from '../lib/bidirectionalSync';
 import { postTableMessage } from '../lib/broadcast';
 import { normalizeInspiration } from '../lib/dnd5e';
 import { canControlToken } from '../lib/mapPermissions';
+import { isPlayerOriginatedUpdate, mergePlayerMapUpdate } from '../lib/mapSync';
 import {
   buildSyncPayload,
   sanitizeSafeAvatarUrl,
@@ -35,7 +36,7 @@ import {
 import { useCombatStore } from '../stores/useCombatStore';
 import { useSessionStore } from '../stores/useSessionStore';
 import { createBlankCharacter } from '../features/player/useCharacterSync';
-import type { Campaign, Character } from '../types';
+import type { Campaign, Character, TacticalMapData } from '../types';
 
 export type RoomStatus = 'loading' | 'not-found' | 'gate' | 'ready';
 export type ConnectionBadgeState = 'online' | 'reconnecting' | 'offline';
@@ -425,11 +426,18 @@ export function useTableRoom(campaignId: string | undefined): TableRoomState {
           onMapUpdated: async (payload) => {
             if (!payload?.map || payload.campaignId !== campaignId) return;
             const existing = await db.maps.get(payload.map.id);
-            const mergedMap = {
+            const incoming: TacticalMapData = {
               ...payload.map,
               imageBlobId: existing?.imageBlobId,
               fogMaskBlobId: existing?.fogMaskBlobId,
             };
+            // AppSec: broadcast originado por jogador só aplica alterações nos
+            // tokens cujo dono coincide com o remetente; o resto do mapa
+            // permanece como o receptor já conhece (GM é a fonte da verdade).
+            const mergedMap =
+              existing && isPlayerOriginatedUpdate(payload)
+                ? mergePlayerMapUpdate(existing, incoming, payload)
+                : incoming;
             await db.maps.put(mergedMap);
             postTableMessage({ type: 'MAP_STATE', map: mergedMap });
           },

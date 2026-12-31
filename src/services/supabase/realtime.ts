@@ -59,6 +59,21 @@ export interface CharacterLiveUpdatedEvent {
   updatedAt: number;
 }
 
+/**
+ * Evento `map:updated`. Quando originado por um jogador (senderRole='player'),
+ * os receptores DEVEM aplicar apenas os tokens cujo dono coincide com o
+ * remetente (ver `mergePlayerMapUpdate` em src/lib/mapSync.ts). Eventos sem
+ * senderRole vêm do Mestre ou do Postgres (fonte da verdade) e aplicam o mapa
+ * inteiro.
+ */
+export interface MapUpdatedEvent {
+  campaignId: string;
+  map: TacticalMapData;
+  senderRole?: 'gm' | 'player' | null;
+  senderPlayerId?: string | null;
+  senderCharacterId?: string | null;
+}
+
 export interface TableChannelHandlers {
   onStatusChange?: (connected: boolean) => void;
   onPlayersChange?: (players: RoomPlayerEntry[]) => void;
@@ -68,7 +83,7 @@ export interface TableChannelHandlers {
   onSessionEnded?: (payload: { code: string; reason?: string }) => void;
   onSessionKicked?: (payload: { campaignId?: string; characterId?: string; reason?: string }) => void;
   onDiceRolled?: (payload: TableDiceRollEvent) => void;
-  onMapUpdated?: (payload: { campaignId: string; map: TacticalMapData }) => void;
+  onMapUpdated?: (payload: MapUpdatedEvent) => void;
   onMapActiveChanged?: (payload: MapActiveChangedEvent) => void;
   onMapDeleted?: (payload: MapDeletedEvent) => void;
   onMapTokenMoving?: (payload: MapTokenMovingEvent) => void;
@@ -193,7 +208,7 @@ export function subscribeTableChannel(params: {
   });
 
   channel.on('broadcast', { event: 'map:updated' }, ({ payload }) => {
-    params.handlers.onMapUpdated?.(payload as { campaignId: string; map: TacticalMapData });
+    params.handlers.onMapUpdated?.(payload as MapUpdatedEvent);
   });
 
   channel.on('broadcast', { event: 'map:active-changed' }, ({ payload }) => {

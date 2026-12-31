@@ -231,6 +231,21 @@ export async function upsertMapRemote(
   }
 }
 
+function readPersistedGmToken(provided?: string | null): string | null {
+  if (provided && provided.trim().length > 0) return provided.trim();
+  try {
+    const raw = sessionStorage.getItem('mesaviva:tabSession:v1');
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { gmToken?: unknown };
+    if (typeof parsed.gmToken === 'string' && parsed.gmToken.trim().length > 0) {
+      return parsed.gmToken.trim();
+    }
+  } catch {
+    // sessionStorage indisponível
+  }
+  return null;
+}
+
 /**
  * Exclui um mapa da campanha via RPC `delete_campaign_map` (validando gm_token)
  * e tenta limpar o arquivo exclusivo no Supabase Storage sem bloquear a UI caso o Storage falhe.
@@ -244,10 +259,12 @@ export async function deleteCampaignMapRemote(params: {
     return { nextActiveMapId: null, deletedFiles: [] };
   }
 
+  const resolvedGmToken = readPersistedGmToken(params.gmToken);
+
   const { data, error } = await supabase.rpc('delete_campaign_map', {
-    p_campaign_id: params.campaignId,
-    p_map_id: params.mapId,
-    p_gm_token: params.gmToken ?? null,
+    p_campaign_id: String(params.campaignId),
+    p_gm_token: resolvedGmToken,
+    p_map_id: String(params.mapId),
   });
 
   if (error) {
@@ -287,10 +304,12 @@ export async function setActiveCampaignMapRemote(params: {
     return { activeMapId: params.mapId };
   }
 
+  const resolvedGmToken = readPersistedGmToken(params.gmToken);
+
   const { data, error } = await supabase.rpc('set_active_campaign_map', {
     p_campaign_id: String(params.campaignId),
     p_map_id: params.mapId === null ? null : String(params.mapId),
-    p_gm_token: params.gmToken ? String(params.gmToken) : null,
+    p_gm_token: resolvedGmToken,
   });
 
   if (error) {
@@ -332,6 +351,114 @@ export async function moveOwnTokenRemote(params: {
     return false;
   }
   return true;
+}
+
+/**
+ * Payload mínimo e seguro de um token de jogador (allowlist espelhada no banco).
+ * Campos privilegiados (hidden, kind, hp, monsterStats, gmNotes, owners) nunca
+ * são enviados — o banco os imposta/descarta.
+ */
+export interface PlayerTokenPayload {
+  id: string;
+  label: string;
+  x: number;
+  y: number;
+  size: string;
+  borderColor: string;
+  imageUrl?: string;
+  imagePath?: string;
+  conditions?: string[];
+}
+
+/**
+ * Cria ou atualiza UM token próprio do jogador via RPC `upsert_player_token`
+ * (valida sessão ativa, propriedade do token, allowlist e limite de 10 tokens).
+ * Lança erro quando o servidor rejeita — o chamador faz rollback + toast.
+ */
+export async function upsertPlayerTokenRemote(params: {
+  campaignId: string;
+  sessionCode: string;
+  mapId: string;
+  playerId?: string | null;
+  characterId?: string | null;
+  token: PlayerTokenPayload;
+}): Promise<{ token_id: string; created: boolean }> {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error('Supabase não configurado — sincronização de tokens indisponível.');
+  }
+  if (!params.sessionCode) {
+    throw new Error('Sessão inválida: código da mesa ausente.');
+  }
+
+  const { data, error } = await supabase.rpc('upsert_player_token', {
+    p_campaign_id: String(params.campaignId),
+    p_session_code: params.sessionCode,
+    p_map_id: String(params.mapId),
+    p_player_id: params.playerId ?? '',
+    p_character_id: params.characterId ?? '',
+    p_token: {
+      id: params.token.id,
+      label: params.token.label,
+      x: Math.round(params.token.x),
+      y: Math.round(params.token.y),
+      size: params.token.size,
+      borderColor: params.token.borderColor,
+      imageUrl: params.token.imageUrl ?? '',
+      imagePath: params.token.imagePath ?? '',
+      conditions: params.token.conditions ?? [],
+    },
+  });
+
+  if (error) {
+    throw new Error(error.message || 'Falha ao salvar token no Supabase.');
+  }
+
+  const result = data as { token_id?: string; created?: boolean } | null;
+  return {
+    token_id: result?.token_id ?? params.token.id,
+    created: Boolean(result?.created),
+  };
+}
+
+/**
+ * Remove UM token próprio do jogador via RPC `delete_player_token`.
+ * Retorna o caminho da imagem no Storage e se ela pode ser apagada
+ * (nenhum outro token da campanha a referencia). Lança erro quando o
+ * servidor rejeita — o chamador faz rollback + toast.
+ */
+export async function deletePlayerTokenRemote(params: {
+  campaignId: string;
+  sessionCode: string;
+  mapId: string;
+  tokenId: string;
+  playerId?: string | null;
+  characterId?: string | null;
+}): Promise<{ image_path: string | null; can_delete_storage: boolean }> {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error('Supabase não configurado — sincronização de tokens indisponível.');
+  }
+  if (!params.sessionCode) {
+    throw new Error('Sessão inválida: código da mesa ausente.');
+  }
+
+  const { data, error } = await supabase.rpc('delete_player_token', {
+    p_campaign_id: String(params.campaignId),
+    p_session_code: params.sessionCode,
+    p_map_id: String(params.mapId),
+    p_token_id: params.tokenId,
+    p_player_id: params.playerId ?? '',
+    p_character_id: params.characterId ?? '',
+  });
+
+  if (error) {
+    throw new Error(error.message || 'Falha ao remover token no Supabase.');
+  }
+
+  const result = data as { image_path?: string | null; can_delete_storage?: boolean } | null;
+  return {
+    image_path: result?.image_path ?? null,
+    can_delete_storage: Boolean(result?.can_delete_storage),
+  };
 }
 
 /**
