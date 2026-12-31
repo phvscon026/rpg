@@ -1,4 +1,4 @@
-import { generateUUID } from '../../utils/uuid';
+﻿import { generateUUID } from '../../utils/uuid';
 import { formatSupabaseError } from '../../services/supabase/client';
 import { createTableSession, joinTableSession } from '../../services/supabase/sessions';
 import { useEffect, useState } from 'react';
@@ -181,11 +181,11 @@ export function SessionRoleModal({
       onClick={submitting ? undefined : onClose}
     >
       <div
-        className="w-full max-w-md rounded-lg bg-[#FFFFFF] border border-[#EAEAEA] text-[#111111] shadow-xl overflow-hidden max-h-[90dvh] flex flex-col"
+        className="w-full max-w-md rounded-lg bg-surface border border-subtle text-ink shadow-xl overflow-hidden max-h-[90dvh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-5 py-4 border-b border-[#EAEAEA] flex items-center justify-between gap-2">
+        <div className="px-5 py-4 border-b border-subtle flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             {mode !== 'choose' && (
               <button
@@ -196,20 +196,20 @@ export function SessionRoleModal({
                   setError(null);
                 }}
                 aria-label="Voltar para escolha de papel"
-                className="p-1 rounded hover:bg-[#F5F5F5] text-[#555555] cursor-pointer"
+                className="p-1 rounded hover:bg-inset text-ink-secondary cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
               </button>
             )}
             <div>
-              <h2 className="text-base font-extrabold text-[#111111]">
+              <h2 className="text-base font-extrabold text-ink">
                 {mode === 'choose'
                   ? 'Como você vai entrar na sessão?'
                   : mode === 'gm'
                     ? 'Iniciar Mesa como Mestre'
                     : 'Entrar na Mesa como Jogador'}
               </h2>
-              <p className="text-xs text-[#767676]">
+              <p className="text-xs text-ink-muted">
                 {mode === 'choose'
                   ? 'Selecione seu papel nesta aba do navegador.'
                   : mode === 'gm'
@@ -224,7 +224,7 @@ export function SessionRoleModal({
             disabled={submitting}
             onClick={onClose}
             aria-label="Fechar"
-            className="p-1 text-[#767676] hover:text-[#111111] cursor-pointer"
+            className="p-1 text-ink-muted hover:text-ink cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -237,14 +237,14 @@ export function SessionRoleModal({
               <button
                 type="button"
                 onClick={() => setMode('gm')}
-                className="w-full p-4 rounded-lg bg-[#FDF5F9] hover:bg-[#FAECF3] border border-[#EEDCE6] hover:border-[#E0007A] text-left flex items-start gap-3.5 transition-colors cursor-pointer"
+                className="w-full p-4 rounded-lg bg-accent-soft hover:bg-elevated border border-accent-border hover:border-accent text-left flex items-start gap-3.5 transition-colors cursor-pointer"
               >
-                <div className="w-10 h-10 rounded-md bg-[#E0007A] text-[#FFFFFF] flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-md bg-accent text-accent-contrast flex items-center justify-center shrink-0">
                   <Shield className="w-5 h-5" />
                 </div>
                 <div className="space-y-0.5">
-                  <div className="text-sm font-extrabold text-[#111111]">Sou Mestre</div>
-                  <p className="text-xs text-[#555555] leading-relaxed">
+                  <div className="text-sm font-extrabold text-ink">Sou Mestre</div>
+                  <p className="text-xs text-ink-secondary leading-relaxed">
                     Cria ou abre uma sessão de mesa com Escudo do Mestre, gera o Código da Sala e
                     controla o combate e a projeção.
                   </p>
@@ -254,14 +254,14 @@ export function SessionRoleModal({
               <button
                 type="button"
                 onClick={() => setMode('player')}
-                className="w-full p-4 rounded-lg bg-[#FFFFFF] hover:bg-[#FAFAFA] border border-[#D8D8D8] hover:border-[#E0007A] text-left flex items-start gap-3.5 transition-colors cursor-pointer"
+                className="w-full p-4 rounded-lg bg-surface hover:bg-canvas border border-strong hover:border-accent text-left flex items-start gap-3.5 transition-colors cursor-pointer"
               >
-                <div className="w-10 h-10 rounded-md bg-[#111111] text-[#FFFFFF] flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-md bg-ink text-canvas flex items-center justify-center shrink-0">
                   <Sword className="w-5 h-5" />
                 </div>
                 <div className="space-y-0.5">
-                  <div className="text-sm font-extrabold text-[#111111]">Sou Jogador</div>
-                  <p className="text-xs text-[#555555] leading-relaxed">
+                  <div className="text-sm font-extrabold text-ink">Sou Jogador</div>
+                  <p className="text-xs text-ink-secondary leading-relaxed">
                     Entre em uma sessão ativa usando o código do Mestre com acesso ao Mapa
                     Interativo, Rolador de Dados e Livros PDF.
                   </p>
@@ -275,13 +275,13 @@ export function SessionRoleModal({
               {campaigns.length > 0 && !creatingNewCampaign ? (
                 <div className="space-y-2">
                   <label className="block space-y-1">
-                    <span className="text-xs font-bold text-[#333333]">
+                    <span className="text-xs font-bold text-ink-secondary">
                       Campanha da Sessão
                     </span>
                     <select
                       value={selectedCampaignId}
                       onChange={(e) => setSelectedCampaignId(e.target.value)}
-                      className="w-full h-10 px-3 rounded-md border border-[#C4C4C4] bg-[#FFFFFF] text-sm font-semibold text-[#111111] focus:outline-none focus:border-[#E0007A]"
+                      className="w-full h-10 px-3 rounded-md border border-strong bg-surface text-sm font-semibold text-ink focus:outline-none focus:border-accent"
                     >
                       {campaigns.map((c) => (
                         <option key={c.id} value={c.id}>
@@ -293,7 +293,7 @@ export function SessionRoleModal({
                   <button
                     type="button"
                     onClick={() => setCreatingNewCampaign(true)}
-                    className="text-xs font-bold text-[#9B0059] hover:text-[#E0007A] inline-flex items-center gap-1 cursor-pointer"
+                    className="text-xs font-bold text-accent-text hover:text-accent inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" /> Criar nova campanha
                   </button>
@@ -301,7 +301,7 @@ export function SessionRoleModal({
               ) : (
                 <div className="space-y-3">
                   <label className="block space-y-1">
-                    <span className="text-xs font-bold text-[#333333]">Nome da Campanha</span>
+                    <span className="text-xs font-bold text-ink-secondary">Nome da Campanha</span>
                     <input
                       type="text"
                       required
@@ -309,24 +309,24 @@ export function SessionRoleModal({
                       value={newCampaignName}
                       onChange={(e) => setNewCampaignName(e.target.value)}
                       placeholder="Ex: A Maldição de Strahd"
-                      className="w-full h-10 px-3 rounded-md border border-[#C4C4C4] text-sm text-[#111111] focus:outline-none focus:border-[#E0007A]"
+                      className="w-full h-10 px-3 rounded-md border border-strong text-sm text-ink focus:outline-none focus:border-accent"
                     />
                   </label>
                   <label className="block space-y-1">
-                    <span className="text-xs font-bold text-[#333333]">Sistema</span>
+                    <span className="text-xs font-bold text-ink-secondary">Sistema</span>
                     <input
                       type="text"
                       value={newCampaignSystem}
                       onChange={(e) => setNewCampaignSystem(e.target.value)}
                       placeholder="D&D 5e"
-                      className="w-full h-10 px-3 rounded-md border border-[#C4C4C4] text-sm text-[#111111] focus:outline-none focus:border-[#E0007A]"
+                      className="w-full h-10 px-3 rounded-md border border-strong text-sm text-ink focus:outline-none focus:border-accent"
                     />
                   </label>
                   {campaigns.length > 0 && (
                     <button
                       type="button"
                       onClick={() => setCreatingNewCampaign(false)}
-                      className="text-xs font-semibold text-[#767676] hover:text-[#111111] cursor-pointer"
+                      className="text-xs font-semibold text-ink-muted hover:text-ink cursor-pointer"
                     >
                       Usar campanha existente
                     </button>
@@ -335,7 +335,7 @@ export function SessionRoleModal({
               )}
 
               {error && (
-                <div className="p-2.5 rounded-md bg-[#FDF2F2] border border-[#D93025] text-xs text-[#9B1C1C] flex items-center gap-2">
+                <div className="p-2.5 rounded-md bg-crimson-soft border border-crimson text-xs text-[var(--danger-text)] flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
                   <span>{error}</span>
                 </div>
@@ -346,14 +346,14 @@ export function SessionRoleModal({
                   type="button"
                   disabled={submitting}
                   onClick={onClose}
-                  className="h-9 px-4 rounded-md border border-[#C4C4C4] bg-[#FFFFFF] text-xs font-semibold text-[#333333] cursor-pointer"
+                  className="h-9 px-4 rounded-md border border-strong bg-surface text-xs font-semibold text-ink-secondary cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="h-9 px-4 rounded-md bg-[#E0007A] hover:bg-[#C4006B] text-[#FFFFFF] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  className="h-9 px-4 rounded-md bg-accent hover:bg-accent-hover text-accent-contrast text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                 >
                   {submitting ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -369,8 +369,8 @@ export function SessionRoleModal({
           {mode === 'player' && (
             <form onSubmit={handleJoinAsPlayer} className="space-y-4">
               <label className="block space-y-1">
-                <span className="text-xs font-bold text-[#333333] flex items-center gap-1.5">
-                  <KeyRound className="w-3.5 h-3.5 text-[#E0007A]" />
+                <span className="text-xs font-bold text-ink-secondary flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5 text-accent" />
                   Código da Mesa (obrigatório)
                 </span>
                 <input
@@ -380,12 +380,12 @@ export function SessionRoleModal({
                   value={joinCode}
                   onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                   placeholder="Ex: K7P-4M9"
-                  className="w-full h-11 px-3 rounded-md border border-[#C4C4C4] text-base font-mono font-extrabold tracking-widest uppercase text-[#111111] focus:outline-none focus:border-[#E0007A]"
+                  className="w-full h-11 px-3 rounded-md border border-strong text-base font-mono font-extrabold tracking-widest uppercase text-ink focus:outline-none focus:border-accent"
                 />
               </label>
 
               <label className="block space-y-1">
-                <span className="text-xs font-bold text-[#333333]">
+                <span className="text-xs font-bold text-ink-secondary">
                   Seu Nome (opcional)
                 </span>
                 <input
@@ -393,12 +393,12 @@ export function SessionRoleModal({
                   value={playerName}
                   onChange={(e) => setPlayerName(e.target.value)}
                   placeholder="Ex: Pedro / Aldric"
-                  className="w-full h-10 px-3 rounded-md border border-[#C4C4C4] text-sm text-[#111111] focus:outline-none focus:border-[#E0007A]"
+                  className="w-full h-10 px-3 rounded-md border border-strong text-sm text-ink focus:outline-none focus:border-accent"
                 />
               </label>
 
               {error && (
-                <div className="p-2.5 rounded-md bg-[#FDF2F2] border border-[#D93025] text-xs text-[#9B1C1C] flex items-center gap-2">
+                <div className="p-2.5 rounded-md bg-crimson-soft border border-crimson text-xs text-[var(--danger-text)] flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
                   <span>{error}</span>
                 </div>
@@ -409,14 +409,14 @@ export function SessionRoleModal({
                   type="button"
                   disabled={submitting}
                   onClick={onClose}
-                  className="h-9 px-4 rounded-md border border-[#C4C4C4] bg-[#FFFFFF] text-xs font-semibold text-[#333333] cursor-pointer"
+                  className="h-9 px-4 rounded-md border border-strong bg-surface text-xs font-semibold text-ink-secondary cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="h-9 px-4 rounded-md bg-[#E0007A] hover:bg-[#C4006B] text-[#FFFFFF] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  className="h-9 px-4 rounded-md bg-accent hover:bg-accent-hover text-accent-contrast text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                 >
                   {submitting ? (
                     <Loader2 className="w-4 h-4 animate-spin" />

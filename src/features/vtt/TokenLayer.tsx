@@ -121,7 +121,13 @@ function SingleToken({
       }}
       className={`absolute z-10 rounded-full border-[3px] select-none touch-none flex items-center justify-center transition-transform duration-100 ${
         interactive ? 'cursor-grab active:cursor-grabbing active:scale-105' : 'pointer-events-none'
-      } ${selected && !isPlayerView ? 'ring-3 ring-brass' : ''} ${
+      } ${
+        selected && !isPlayerView
+          ? 'ring-3 ring-brass'
+          : isPlayerView && interactive
+            ? 'ring-2 ring-mineral'
+            : ''
+      } ${
         token.hidden ? 'opacity-50 border-dashed' : ''
       }`}
     >
@@ -191,6 +197,7 @@ interface TokenLayerProps {
   activeTurnName?: string | null;
   interactive: boolean;
   isPlayerView?: boolean;
+  canControlTokenFn?: (token: MapToken) => boolean;
   onSelectToken: (id: string | null) => void;
   onMoveToken: (id: string, x: number, y: number, commit?: boolean) => void;
 }
@@ -207,6 +214,7 @@ export function TokenLayer({
   activeTurnName,
   interactive,
   isPlayerView = false,
+  canControlTokenFn,
   onSelectToken,
   onMoveToken,
 }: TokenLayerProps) {
@@ -227,24 +235,34 @@ export function TokenLayer({
 
   return (
     <div className="absolute inset-0 pointer-events-none z-10">
-      {tokens.map((token) => (
-        <div key={token.id} className="pointer-events-auto">
-          <SingleToken
-            token={token}
-            gridSize={gridSize}
-            gridOffsetX={gridOffsetX}
-            gridOffsetY={gridOffsetY}
-            snapToGrid={snapToGrid}
-            scale={scale}
-            selected={token.id === selectedTokenId}
-            isActiveTurn={isTokenActiveTurn(token)}
-            interactive={interactive}
-            isPlayerView={isPlayerView}
-            onSelect={(id) => onSelectToken(id)}
-            onMove={onMoveToken}
-          />
-        </div>
-      ))}
+      {tokens.map((token) => {
+        const tokenInteractive =
+          interactive && (canControlTokenFn ? canControlTokenFn(token) : true);
+        return (
+          <div key={token.id} className={tokenInteractive ? 'pointer-events-auto' : 'pointer-events-none'}>
+            <SingleToken
+              token={token}
+              gridSize={gridSize}
+              gridOffsetX={gridOffsetX}
+              gridOffsetY={gridOffsetY}
+              snapToGrid={snapToGrid}
+              scale={scale}
+              selected={token.id === selectedTokenId}
+              isActiveTurn={isTokenActiveTurn(token)}
+              interactive={tokenInteractive}
+              isPlayerView={isPlayerView}
+              onSelect={(id) => {
+                if (!tokenInteractive) return;
+                onSelectToken(id);
+              }}
+              onMove={(id, x, y, commit) => {
+                if (!tokenInteractive) return;
+                onMoveToken(id, x, y, commit);
+              }}
+            />
+          </div>
+        );
+      })}
     </div>
   );
 }

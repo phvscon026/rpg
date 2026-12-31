@@ -22,6 +22,7 @@ export async function upsertCampaignRemote(campaign: Campaign): Promise<void> {
       system: campaign.system || 'D&D 5e',
       description: campaign.description ?? '',
       active_map_id: campaign.activeMapId ?? null,
+      is_map_live: Boolean(campaign.isMapLive),
     },
     { onConflict: 'id' },
   );
@@ -204,35 +205,183 @@ export async function removeCharacterPdfRemote(characterId: string): Promise<voi
 export async function upsertMapRemote(
   map: TacticalMapData,
   storagePaths?: { imagePath?: string; fogPath?: string },
+  gmToken?: string | null,
 ): Promise<void> {
   if (!isSupabaseConfigured || !supabase || !map.campaignId) return;
-
-  // Garante campanha pai
-  await supabase
-    .from('campaigns')
-    .upsert({ id: map.campaignId, name: 'Campanha', system: 'D&D 5e' }, { onConflict: 'id', ignoreDuplicates: true });
 
   const cleanData: Record<string, unknown> = {
     ...map,
     imageBlobId: undefined,
     fogMaskBlobId: undefined,
   };
+  const resolvedImagePath = storagePaths?.imagePath ?? extractStoragePathFromUrl(map.imageUrl) ?? '';
 
-  const { error } = await supabase.from('maps').upsert(
-    {
-      id: map.id,
-      campaign_id: map.campaignId,
-      name: map.name || 'Mapa Tático',
-      image_url: map.imageUrl || '',
-      image_path: storagePaths?.imagePath ?? extractStoragePathFromUrl(map.imageUrl) ?? '',
-      data: cleanData,
-    },
-    { onConflict: 'id' },
-  );
+  // Usa RPC validada por gm_token / posse de campanha
+  const { error: rpcError } = await supabase.rpc('save_map_as_gm', {
+    p_campaign_id: map.campaignId,
+    p_map_id: map.id,
+    p_name: map.name || 'Mapa Tático',
+    p_image_url: map.imageUrl || '',
+    p_image_path: resolvedImagePath,
+    p_data: cleanData,
+    p_gm_token: gmToken ?? null,
+  });
+
+  if (rpcError) {
+    console.warn('[MesaViva Sync] Erro ao salvar mapa no Supabase:', rpcError.message);
+  }
+}
+
+/**
+ * Exclui um mapa da campanha via RPC `delete_campaign_map` (validando gm_token)
+ * e apaga os arquivos exclusivos retornados no Supabase Storage.
+ */
+export async function deleteCampaignMapRemote(params: {
+  campaignId: string;
+  mapId: string;
+  gmToken?: string | null;
+}): Promise<{ deletedFiles: string[]; wasLive: boolean }> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { deletedFiles: [], wasLive: false };
+  }
+
+  const { data, error } = await supabase.rpc('delete_campaign_map', {
+    p_campaign_id: params.campaignId,
+    p_map_id: params.mapId,
+    p_gm_token: params.gmToken ?? null,
+  });
 
   if (error) {
-    console.warn('[MesaViva Sync] Erro ao salvar mapa no Supabase:', error.message);
+    throw new Error(error.message || 'Falha ao apagar mapa no Supabase.');
   }
+
+  const result = data as { storage_paths?: string[]; was_live?: boolean } | null;
+  const paths = Array.isArray(result?.storage_paths) ? result.storage_paths : [];
+  const deletedFiles = await deleteAssets(paths);
+  return { deletedFiles, wasLive: Boolean(result?.was_live) };
+}
+
+/**
+ * Define/Transmite ou encerra o mapa ao vivo da campanha via RPC `set_live_campaign_map`.
+ */
+export async function setLiveCampaignMapRemote(params: {
+  campaignId: string;
+  mapId: string | null;
+  isLive: boolean;
+  gmToken?: string | null;
+}): Promise<{ activeMapId: string | null; isMapLive: boolean }> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { activeMapId: params.mapId, isMapLive: params.isLive };
+  }
+
+  const { data, error } = await supabase.rpc('set_live_campaign_map', {
+    p_campaign_id: params.campaignId,
+    p_map_id: params.mapId,
+    p_is_live: params.isLive,
+    p_gm_token: params.gmToken ?? null,
+  });
+
+  if (error) {
+    throw new Error(error.message || 'Falha ao atualizar transmissão do mapa.');
+  }
+
+  const result = data as { active_map_id?: string | null; is_map_live?: boolean } | null;
+  return {
+    activeMapId: result?.active_map_id ?? params.mapId,
+    isMapLive: Boolean(result?.is_map_live),
+  };
+}
+
+/**
+ * Movimenta exclusivamente o próprio token do jogador via RPC `move_own_token`.
+ */
+export async function moveOwnTokenRemote(params: {
+  sessionCode: string;
+  mapId: string;
+  tokenId: string;
+  characterId?: string | null;
+  playerId?: string | null;
+  x: number;
+  y: number;
+}): Promise<boolean> {
+  if (!isSupabaseConfigured || !supabase) return true;
+
+  const { error } = await supabase.rpc('move_own_token', {
+    p_session_code: params.sessionCode,
+    p_map_id: params.mapId,
+    p_token_id: params.tokenId,
+    p_character_id: params.characterId ?? '',
+    p_player_id: params.playerId ?? '',
+    p_x: Math.round(params.x),
+    p_y: Math.round(params.y),
+  });
+
+  if (error) {
+    console.warn('[MesaViva Map] Movimento rejeitado pelo servidor:', error.message);
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Busca os detalhes de uma campanha no Postgres pelo ID.
+ */
+export async function fetchCampaignRemote(campaignId: string): Promise<Campaign | null> {
+  if (!isSupabaseConfigured || !supabase || !campaignId) return null;
+
+  const { data, error } = await supabase
+    .from('campaigns')
+    .select('id, name, system, description, active_map_id, is_map_live, created_at, updated_at')
+    .eq('id', campaignId)
+    .maybeSingle();
+
+  if (error || !data) return null;
+
+  return {
+    id: data.id,
+    name: data.name || 'Mesa de RPG',
+    system: data.system || 'D&D 5e',
+    description: data.description || '',
+    activeMapId: data.active_map_id ?? null,
+    isMapLive: Boolean(data.is_map_live),
+    createdAt: data.created_at ? new Date(data.created_at).getTime() : Date.now(),
+    updatedAt: data.updated_at ? new Date(data.updated_at).getTime() : Date.now(),
+  };
+}
+
+/**
+ * Busca todos os personagens vinculados a uma campanha no Postgres.
+ */
+export async function fetchCampaignCharactersRemote(campaignId: string): Promise<Character[]> {
+  if (!isSupabaseConfigured || !supabase || !campaignId) return [];
+
+  const { data, error } = await supabase
+    .from('characters')
+    .select('*')
+    .eq('campaign_id', campaignId)
+    .order('updated_at', { ascending: false });
+
+  if (error || !data) return [];
+
+  return data.map((row) => {
+    const raw = (row.data ?? {}) as Partial<Character>;
+    return {
+      ...(raw as Character),
+      id: row.id,
+      campaignId: row.campaign_id || campaignId,
+      name: row.name || raw.name || 'Personagem',
+      race: row.race || raw.race || 'Humano',
+      className: row.class_name || raw.className || 'Guerreiro',
+      level: row.level ?? raw.level ?? 1,
+      avatarUrl: row.avatar_url || raw.avatarUrl || undefined,
+      tokenUrl: row.token_url || raw.tokenUrl || undefined,
+      portraitUrl: row.portrait_url || raw.portraitUrl || undefined,
+      organizationSymbolUrl: row.symbol_url || raw.organizationSymbolUrl || undefined,
+      pdfSheetUrl: row.pdf_sheet_url || raw.pdfSheetUrl || undefined,
+      pdfSheetFileName: row.pdf_sheet_name || raw.pdfSheetFileName || undefined,
+      updatedAt: row.updated_at ? new Date(row.updated_at).getTime() : Date.now(),
+    };
+  });
 }
 
 /**

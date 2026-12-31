@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+﻿import { useEffect, useRef, useState } from 'react';
 import {
   Check,
   ImagePlus,
@@ -289,16 +289,16 @@ export function TokenCreatorModal({
       onClick={saving ? undefined : onClose}
     >
       <div
-        className="w-full max-w-2xl rounded-lg bg-[#FFFFFF] border border-[#EAEAEA] text-[#111111] shadow-xl overflow-hidden max-h-[90dvh] flex flex-col"
+        className="w-full max-w-2xl rounded-lg bg-surface border border-subtle text-ink shadow-xl overflow-hidden max-h-[90dvh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-6 py-4 border-b border-[#EAEAEA] flex items-center justify-between gap-3">
+        <div className="px-6 py-4 border-b border-subtle flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg font-extrabold text-[#111111]">
+            <h2 className="text-lg font-extrabold text-ink">
               Token do Mapa — {character.name}
             </h2>
-            <p className="text-xs text-[#767676]">
+            <p className="text-xs text-ink-muted">
               Recorte circular, borda sólida e tamanho no grid D&amp;D 5e integrados ao Mapa Tático.
             </p>
           </div>
@@ -307,7 +307,7 @@ export function TokenCreatorModal({
             onClick={onClose}
             disabled={saving}
             aria-label="Fechar criador de token"
-            className="p-1.5 rounded-md text-[#767676] hover:text-[#111111] hover:bg-[#F5F5F5] cursor-pointer"
+            className="p-1.5 rounded-md text-ink-muted hover:text-ink hover:bg-inset cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -318,7 +318,7 @@ export function TokenCreatorModal({
           {/* Esquerda: Editor Canvas Interativo */}
           <div className="flex flex-col items-center gap-3">
             <div
-              className="relative w-[280px] h-[280px] rounded-lg border border-[#D8D8D8] bg-[#181613] flex items-center justify-center overflow-hidden select-none touch-none cursor-grab active:cursor-grabbing"
+              className="relative w-[280px] h-[280px] rounded-lg border border-strong bg-[#181613] flex items-center justify-center overflow-hidden select-none touch-none cursor-grab active:cursor-grabbing"
               style={{
                 backgroundImage:
                   'linear-gradient(to right, rgba(255,255,255,0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.08) 1px, transparent 1px)',
@@ -354,7 +354,7 @@ export function TokenCreatorModal({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="flex-1 h-9 px-3 rounded-md bg-[#E0007A] hover:bg-[#C4006B] text-[#FFFFFF] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                className="flex-1 h-9 px-3 rounded-md bg-accent hover:bg-accent-hover text-accent-contrast text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
               >
                 <ImagePlus className="w-4 h-4" />
                 Subir Imagem (PNG/JPG/WebP)
@@ -366,7 +366,7 @@ export function TokenCreatorModal({
                   setOffset({ x: 0, y: 0 });
                 }}
                 title="Centralizar imagem"
-                className="h-9 w-9 rounded-md border border-[#C4C4C4] bg-[#FFFFFF] hover:bg-[#F5F5F5] text-[#333333] flex items-center justify-center cursor-pointer"
+                className="h-9 w-9 rounded-md border border-strong bg-surface hover:bg-inset text-ink-secondary flex items-center justify-center cursor-pointer"
               >
                 <RotateCcw className="w-4 h-4" />
               </button>
@@ -378,7 +378,7 @@ export function TokenCreatorModal({
               className="hidden"
               onChange={handleFileChange}
             />
-            <p className="text-[11px] text-[#767676] inline-flex items-center gap-1">
+            <p className="text-[11px] text-ink-muted inline-flex items-center gap-1">
               <Move className="w-3 h-3" /> Arraste a imagem no círculo para enquadrar
             </p>
           </div>
@@ -386,9 +386,9 @@ export function TokenCreatorModal({
           {/* Direita: Controles de Zoom, Borda e Tamanho no Grid */}
           <div className="space-y-4">
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs font-bold text-[#333333]">
+              <div className="flex items-center justify-between text-xs font-bold text-ink-secondary">
                 <span className="inline-flex items-center gap-1">
-                  <ZoomIn className="w-3.5 h-3.5 text-[#E0007A]" /> Zoom da Imagem
+                  <ZoomIn className="w-3.5 h-3.5 text-accent" /> Zoom da Imagem
                 </span>
                 <span className="tabular-stat">{Math.round(zoom * 100)}%</span>
               </div>
@@ -399,19 +399,19 @@ export function TokenCreatorModal({
                 step={0.05}
                 value={zoom}
                 onChange={(e) => setZoom(Number(e.target.value))}
-                className="w-full accent-[#E0007A]"
+                className="w-full accent-accent"
               />
             </div>
 
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs font-bold text-[#333333]">
+              <div className="flex items-center justify-between text-xs font-bold text-ink-secondary">
                 <span>Cor da Borda</span>
                 <input
                   type="color"
                   value={borderColor}
                   onChange={(e) => setBorderColor(e.target.value)}
                   aria-label="Escolher cor personalizada da borda"
-                  className="w-6 h-6 rounded border border-[#C4C4C4] cursor-pointer"
+                  className="w-6 h-6 rounded border border-strong cursor-pointer"
                 />
               </div>
               <div className="flex flex-wrap gap-2">
@@ -422,8 +422,8 @@ export function TokenCreatorModal({
                     onClick={() => setBorderColor(c)}
                     className={`w-7 h-7 rounded-full border-2 cursor-pointer transition-transform ${
                       borderColor.toLowerCase() === c.toLowerCase()
-                        ? 'scale-110 ring-2 ring-[#E0007A] border-[#FFFFFF]'
-                        : 'border-[#D8D8D8]'
+                        ? 'scale-110 ring-2 ring-accent border-[#FFFFFF]'
+                        : 'border-strong'
                     }`}
                     style={{ backgroundColor: c }}
                   />
@@ -432,7 +432,7 @@ export function TokenCreatorModal({
             </div>
 
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs font-bold text-[#333333]">
+              <div className="flex items-center justify-between text-xs font-bold text-ink-secondary">
                 <span>Espessura da Borda</span>
                 <span className="tabular-stat">{borderWidth}px</span>
               </div>
@@ -443,21 +443,21 @@ export function TokenCreatorModal({
                 step={1}
                 value={borderWidth}
                 onChange={(e) => setBorderWidth(Number(e.target.value))}
-                className="w-full accent-[#E0007A]"
+                className="w-full accent-accent"
               />
-              <label className="flex items-center gap-2 text-xs text-[#333333] pt-1 cursor-pointer">
+              <label className="flex items-center gap-2 text-xs text-ink-secondary pt-1 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={innerRing}
                   onChange={(e) => setInnerRing(e.target.checked)}
-                  className="accent-[#E0007A]"
+                  className="accent-accent"
                 />
                 <span>Exibir anel interno discreto</span>
               </label>
             </div>
 
-            <div className="space-y-1.5 pt-2 border-t border-[#EAEAEA]">
-              <span className="text-xs font-bold text-[#333333] block">
+            <div className="space-y-1.5 pt-2 border-t border-subtle">
+              <span className="text-xs font-bold text-ink-secondary block">
                 Tamanho no Grid (D&amp;D 5e)
               </span>
               <div className="grid grid-cols-3 gap-1.5">
@@ -468,19 +468,19 @@ export function TokenCreatorModal({
                     onClick={() => setTokenSize(sz.id)}
                     className={`py-2 px-2 rounded-md border text-xs font-semibold cursor-pointer transition-colors ${
                       tokenSize === sz.id
-                        ? 'bg-[#FDF5F9] border-[#E0007A] text-[#9B0059]'
-                        : 'bg-[#FFFFFF] border-[#D8D8D8] text-[#333333] hover:border-[#9B0059]'
+                        ? 'bg-accent-soft border-accent text-accent-text'
+                        : 'bg-surface border-strong text-ink-secondary hover:border-accent'
                     }`}
                   >
                     <div>{sz.label}</div>
-                    <div className="text-[10px] text-[#767676] tabular-stat">{sz.grid}</div>
+                    <div className="text-[10px] text-ink-muted tabular-stat">{sz.grid}</div>
                   </button>
                 ))}
               </div>
             </div>
 
             {error && (
-              <div className="p-2.5 rounded-md bg-[#FDF2F2] border border-[#D93025] text-xs text-[#9B1C1C]">
+              <div className="p-2.5 rounded-md bg-crimson-soft border border-crimson text-xs text-[var(--danger-text)]">
                 {error}
               </div>
             )}
@@ -488,12 +488,12 @@ export function TokenCreatorModal({
         </div>
 
         {/* Rodapé */}
-        <div className="px-6 py-3.5 border-t border-[#EAEAEA] bg-[#FAFAFA] flex items-center justify-end gap-2">
+        <div className="px-6 py-3.5 border-t border-subtle bg-canvas flex items-center justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
             disabled={saving}
-            className="h-9 px-4 rounded-md border border-[#C4C4C4] bg-[#FFFFFF] hover:bg-[#F5F5F5] text-xs font-semibold text-[#333333] cursor-pointer"
+            className="h-9 px-4 rounded-md border border-strong bg-surface hover:bg-inset text-xs font-semibold text-ink-secondary cursor-pointer"
           >
             Cancelar
           </button>
@@ -501,7 +501,7 @@ export function TokenCreatorModal({
             type="button"
             disabled={saving}
             onClick={() => void handleSaveToken()}
-            className="h-9 px-4 rounded-md bg-[#E0007A] hover:bg-[#C4006B] text-[#FFFFFF] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+            className="h-9 px-4 rounded-md bg-accent hover:bg-accent-hover text-accent-contrast text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
           >
             {saving ? (
               <Loader2 className="w-4 h-4 animate-spin" />

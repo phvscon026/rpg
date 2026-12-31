@@ -20,6 +20,29 @@ export interface TableDiceRollEvent {
   timestamp: number;
 }
 
+export interface MapBroadcastChangedEvent {
+  campaignId: string;
+  activeMapId: string | null;
+  isMapLive: boolean;
+}
+
+export interface MapDeletedEvent {
+  campaignId: string;
+  mapId: string;
+  wasLive?: boolean;
+}
+
+export interface MapTokenMovingEvent {
+  campaignId: string;
+  mapId: string;
+  tokenId: string;
+  x: number;
+  y: number;
+  senderRole: 'gm' | 'player';
+  senderCharacterId?: string | null;
+  senderPlayerId?: string | null;
+}
+
 export interface TableChannelHandlers {
   onStatusChange?: (connected: boolean) => void;
   onPlayersChange?: (players: RoomPlayerEntry[]) => void;
@@ -29,6 +52,9 @@ export interface TableChannelHandlers {
   onSessionKicked?: (payload: { campaignId?: string; characterId?: string; reason?: string }) => void;
   onDiceRolled?: (payload: TableDiceRollEvent) => void;
   onMapUpdated?: (payload: { campaignId: string; map: TacticalMapData }) => void;
+  onMapBroadcastChanged?: (payload: MapBroadcastChangedEvent) => void;
+  onMapDeleted?: (payload: MapDeletedEvent) => void;
+  onMapTokenMoving?: (payload: MapTokenMovingEvent) => void;
   onCampaignDeleted?: (payload: { campaignId: string }) => void;
   onCharacterRemoved?: (payload: { campaignId: string; characterId: string }) => void;
   onPdfUploaded?: (payload: { code: string; campaignId: string; pdf: SharedRulebookItem }) => void;
@@ -79,13 +105,16 @@ function extractPlayersFromPresence(channel: RealtimeChannel): RoomPlayerEntry[]
 export function subscribeTableChannel(params: {
   roomCode: string;
   campaignId?: string | null;
+  channelNameOverride?: string;
   presenceKey: string;
   initialPresence?: TablePresencePayload;
   handlers: TableChannelHandlers;
 }): TableChannelController {
   const cleanCode = params.roomCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const resolvedChannelName =
+    params.channelNameOverride?.trim() || (cleanCode ? `table:${cleanCode}` : '');
 
-  if (!isSupabaseConfigured || !supabase || !cleanCode) {
+  if (!isSupabaseConfigured || !supabase || !resolvedChannelName) {
     params.handlers.onStatusChange?.(false);
     return {
       channel: null,
@@ -96,7 +125,7 @@ export function subscribeTableChannel(params: {
     };
   }
 
-  const channelName = `table:${cleanCode}`;
+  const channelName = resolvedChannelName;
   const channel = supabase.channel(channelName, {
     config: {
       presence: { key: params.presenceKey },
@@ -144,6 +173,18 @@ export function subscribeTableChannel(params: {
 
   channel.on('broadcast', { event: 'map:updated' }, ({ payload }) => {
     params.handlers.onMapUpdated?.(payload as { campaignId: string; map: TacticalMapData });
+  });
+
+  channel.on('broadcast', { event: 'map:broadcast-changed' }, ({ payload }) => {
+    params.handlers.onMapBroadcastChanged?.(payload as MapBroadcastChangedEvent);
+  });
+
+  channel.on('broadcast', { event: 'map:deleted' }, ({ payload }) => {
+    params.handlers.onMapDeleted?.(payload as MapDeletedEvent);
+  });
+
+  channel.on('broadcast', { event: 'map:token-moving' }, ({ payload }) => {
+    params.handlers.onMapTokenMoving?.(payload as MapTokenMovingEvent);
   });
 
   channel.on('broadcast', { event: 'campaign:deleted' }, ({ payload }) => {

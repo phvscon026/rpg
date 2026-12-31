@@ -18,8 +18,8 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
 
   if (loading) {
     return (
-      <div className="min-h-dvh bg-[#FFFFFF] text-[#555555] flex items-center justify-center gap-2 text-sm font-semibold">
-        <Loader2 className="w-4 h-4 animate-spin text-[#E0007A]" />
+      <div className="min-h-dvh bg-canvas text-ink-secondary flex items-center justify-center gap-2 text-sm font-semibold">
+        <Loader2 className="w-4 h-4 animate-spin text-accent" />
         <span>Verificando sessão...</span>
       </div>
     );
@@ -27,13 +27,7 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
 
   if (isConfigured && !user) {
     const redirectTo = `${location.pathname}${location.search}`;
-    return (
-      <Navigate
-        to="/login"
-        replace
-        state={{ from: redirectTo }}
-      />
-    );
+    return <Navigate to="/login" replace state={{ from: redirectTo }} />;
   }
 
   return <>{children}</>;

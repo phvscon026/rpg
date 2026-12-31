@@ -1,4 +1,4 @@
-import { generateUUID } from '../../utils/uuid';
+﻿import { generateUUID } from '../../utils/uuid';
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -163,11 +163,21 @@ export function HomePage() {
 
   function enterAsDm(camp?: Campaign | null) {
     if (isGm && camp && camp.id === activeCampaignId) {
-      navigate('/mestre');
+      navigate(`/sala/${encodeURIComponent(camp.id)}`);
       return;
     }
     if (camp) setActiveCampaignId(camp.id);
     openSessionModal('gm');
+  }
+
+  function enterTableRoom(camp?: Campaign | null) {
+    const targetId = camp?.id ?? activeCampaign?.id;
+    if (!targetId) {
+      openSessionModal('choose');
+      return;
+    }
+    setActiveCampaignId(targetId);
+    navigate(`/sala/${encodeURIComponent(targetId)}`);
   }
 
   function enterAsPlayerOffline(camp?: Campaign | null, char?: Character | null) {
@@ -262,7 +272,7 @@ export function HomePage() {
   }
 
   return (
-    <div className="min-h-dvh flex flex-col bg-[#FFFFFF] text-[#111111]">
+    <div className="min-h-dvh flex flex-col bg-surface text-ink">
       <HubNavbar
         activeView={activeView}
         isGm={isGm}
@@ -271,7 +281,11 @@ export function HomePage() {
         onOpenSessionRole={() => openSessionModal('choose')}
         onOpenNewCharacter={() => openBuilder()}
         onOpenBackup={() => setBackupOpen(true)}
-        onOpenTableScreen={() => navigate('/mesa')}
+        onOpenTableScreen={() =>
+          navigate(
+            activeCampaign ? `/sala/${encodeURIComponent(activeCampaign.id)}/projecao` : '/mesa',
+          )
+        }
         campaignCount={campaigns?.length ?? 0}
       />
 
@@ -287,21 +301,21 @@ export function HomePage() {
               exit="exit"
               className="max-w-[1120px] mx-auto px-4 sm:px-8 pt-6"
             >
-              <div className="p-4 rounded-lg bg-[#FDF2F2] border border-[#D93025] flex items-start justify-between gap-3">
+              <div className="p-4 rounded-lg bg-crimson-soft border border-crimson flex items-start justify-between gap-3">
                 <div className="flex items-start gap-3">
-                  <div className="w-9 h-9 rounded-md bg-[#FFFFFF] border border-[#D93025]/40 text-[#D93025] flex items-center justify-center shrink-0">
+                  <div className="w-9 h-9 rounded-md bg-surface border border-crimson/40 text-[var(--danger-text)] flex items-center justify-center shrink-0">
                     <UserMinus className="w-4 h-4" />
                   </div>
                   <div className="space-y-0.5">
-                    <h3 className="text-sm font-bold text-[#111111]">Removido da Campanha</h3>
-                    <p className="text-xs text-[#9B1C1C] leading-relaxed">{kickedNotice}</p>
+                    <h3 className="text-sm font-bold text-ink">Removido da Campanha</h3>
+                    <p className="text-xs text-[var(--danger-text)] leading-relaxed">{kickedNotice}</p>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setKickedNotice(null)}
                   aria-label="Fechar aviso"
-                  className="p-1.5 rounded-md text-[#9B1C1C] hover:bg-[#FFFFFF] cursor-pointer transition-colors shrink-0"
+                  className="p-1.5 rounded-md text-[var(--danger-text)] hover:bg-surface cursor-pointer transition-colors shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -320,28 +334,31 @@ export function HomePage() {
             campaigns={campaigns ?? []}
             activeCampaignId={activeCampaign?.id ?? null}
             onSelectCampaign={(id) => setActiveCampaignId(id)}
+            onEnterRoom={(camp) => enterTableRoom(camp)}
             onCreateCampaign={() => openSessionModal('choose')}
             onJoinRoom={() => openSessionModal('player')}
             onOpenBackup={() => setBackupOpen(true)}
             onOpenDm={(camp) => enterAsDm(camp)}
             onOpenPlayerOffline={(camp) => enterAsPlayerOffline(camp)}
-            onOpenTableScreen={() => navigate('/mesa')}
+            onOpenTableScreen={(camp) =>
+              navigate(`/sala/${encodeURIComponent(camp.id)}/projecao`)
+            }
             onDeleteCampaign={(camp) => setDeleteTarget(camp)}
           />
         ) : activeView === 'ferramentas' ? (
           <section className="max-w-[1440px] mx-auto px-4 sm:px-6 py-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h1 className="text-[24px] sm:text-[28px] font-extrabold tracking-[-0.02em] text-[#111111]">
+                <h1 className="text-[24px] sm:text-[28px] font-extrabold tracking-[-0.02em] text-ink">
                   Ferramentas — Mapa Tático Interativo
                 </h1>
-                <p className="text-xs text-[#767676]">
+                <p className="text-xs text-ink-muted">
                   Edite tokens, grade, régua, névoa de guerra e marcações aqui ou clique em{' '}
-                  <strong className="text-[#111111]">Expandir</strong> para tela cheia.
+                  <strong className="text-ink">Expandir</strong> para tela cheia.
                 </p>
               </div>
               {activeCampaign && (
-                <span className="px-3 py-1 rounded-md bg-[#FDF5F9] border border-[#EEDCE6] text-xs font-bold text-[#9B0059]">
+                <span className="px-3 py-1 rounded-md bg-accent-soft border border-accent-border text-xs font-bold text-accent-text">
                   Campanha: {activeCampaign.name}
                 </span>
               )}
@@ -352,9 +369,9 @@ export function HomePage() {
                 <InteractiveTacticalMap campaignId={activeCampaign.id} />
               </div>
             ) : (
-              <div className="p-10 rounded-lg border border-dashed border-[#D8D8D8] text-center space-y-3">
-                <p className="text-sm font-bold text-[#111111]">Nenhuma campanha ativa</p>
-                <p className="text-xs text-[#767676]">
+              <div className="p-10 rounded-lg border border-dashed border-strong text-center space-y-3">
+                <p className="text-sm font-bold text-ink">Nenhuma campanha ativa</p>
+                <p className="text-xs text-ink-muted">
                   Crie uma campanha primeiro para usar o Mapa Tático Interativo.
                 </p>
                 <Button variant="primary" onClick={() => setNewCampaignOpen(true)}>
@@ -373,7 +390,11 @@ export function HomePage() {
               setActiveCharacterId(ch.id);
               navigate(`/personagens/${ch.id}`);
             }}
-            onOpenCharacterTableMode={(ch) => enterAsPlayerOffline(null, ch)}
+            onOpenCharacterTableMode={(ch) => {
+              setActiveCampaignId(ch.campaignId);
+              setActiveCharacterId(ch.id);
+              navigate(`/sala/${encodeURIComponent(ch.campaignId)}`);
+            }}
             onOpenTokenCreator={(ch) => setTokenTarget(ch)}
             onRequestDeleteCharacters={(targets) => setDeleteCharactersTarget(targets)}
             onCreateGame={() => openSessionModal('choose')}
@@ -454,8 +475,14 @@ export function HomePage() {
         campaigns={campaigns ?? []}
         defaultCampaignId={activeCampaign?.id ?? null}
         initialMode={sessionModalMode}
-        onEnteredGm={() => navigate('/mestre')}
-        onEnteredPlayer={() => navigate('/sessao')}
+        onEnteredGm={() => {
+          const cid = useSessionStore.getState().activeCampaignId;
+          navigate(cid ? `/sala/${encodeURIComponent(cid)}` : '/mestre');
+        }}
+        onEnteredPlayer={() => {
+          const cid = useSessionStore.getState().activeCampaignId;
+          navigate(cid ? `/sala/${encodeURIComponent(cid)}` : '/sessao');
+        }}
       />
 
       <Modal

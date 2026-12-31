@@ -74,9 +74,7 @@ export function AuthPage() {
         if (res.error) {
           setError(res.error);
         } else {
-          setSuccessMessage(
-            'Enviamos um link de redefinição de senha para o seu e-mail.',
-          );
+          setSuccessMessage('Enviamos um link de redefinição de senha para o seu e-mail.');
         }
       }
     } finally {
@@ -85,16 +83,16 @@ export function AuthPage() {
   }
 
   return (
-    <div className="min-h-dvh bg-[#FFFFFF] text-[#111111] flex flex-col">
+    <div className="min-h-dvh bg-canvas text-ink flex flex-col">
       {/* Barra superior limpa */}
-      <header className="min-h-16 safe-pt border-b border-[#EAEAEA] px-4 sm:px-6 flex items-center justify-between">
+      <header className="min-h-16 safe-pt border-b border-subtle bg-surface px-4 sm:px-6 flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <span className="w-8 h-8 rounded-md bg-[#9B0059] text-[#FFFFFF] flex items-center justify-center relative">
+          <span className="w-8 h-8 rounded-md bg-accent text-accent-contrast flex items-center justify-center relative">
             <Hexagon className="w-5 h-5 stroke-[2]" />
             <span className="absolute text-[9px] font-extrabold tabular-stat">20</span>
           </span>
-          <span className="text-lg font-extrabold tracking-tight text-[#111111]">
-            Mesa<span className="text-[#E0007A]">Viva</span>
+          <span className="text-lg font-extrabold tracking-tight text-ink">
+            Projeto<span className="text-accent">RPG</span>
           </span>
         </div>
 
@@ -102,7 +100,7 @@ export function AuthPage() {
           <button
             type="button"
             onClick={() => navigate('/', { replace: true })}
-            className="h-9 px-3.5 rounded-md border border-[#C4C4C4] bg-[#FFFFFF] hover:border-[#E0007A] text-xs font-bold text-[#333333] cursor-pointer"
+            className="h-9 px-3.5 rounded-md border border-strong bg-surface hover:border-accent text-xs font-bold text-ink cursor-pointer"
           >
             Continuar em Modo Offline
           </button>
@@ -111,16 +109,16 @@ export function AuthPage() {
 
       {/* Card de Autenticação */}
       <main className="flex-1 flex items-center justify-center p-4">
-        <div className="w-full max-w-md rounded-lg bg-[#FFFFFF] border border-[#EAEAEA] p-6 sm:p-7 space-y-5">
+        <div className="w-full max-w-md rounded-lg bg-surface border border-subtle p-6 sm:p-7 space-y-5">
           <div className="space-y-1">
-            <h1 className="text-2xl font-extrabold tracking-tight text-[#111111]">
+            <h1 className="text-2xl font-extrabold tracking-tight text-ink">
               {mode === 'login'
-                ? 'Entrar no MesaViva'
+                ? 'Entrar no ProjetoRPG'
                 : mode === 'signup'
                   ? 'Criar sua conta'
                   : 'Recuperar senha'}
             </h1>
-            <p className="text-sm text-[#767676]">
+            <p className="text-sm text-ink-secondary">
               {mode === 'login'
                 ? 'Acesse suas campanhas, fichas D&D 5e e mesas em tempo real.'
                 : mode === 'signup'
@@ -130,12 +128,12 @@ export function AuthPage() {
           </div>
 
           {!isConfigured && (
-            <div className="p-3 rounded-md bg-[#FDF5F9] border border-[#EEDCE6] text-xs text-[#9B0059] space-y-2">
+            <div className="p-3 rounded-md bg-accent-soft border border-accent-border text-xs text-accent-text space-y-2">
               <div className="font-bold flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
                 <span>Supabase Auth não configurado neste ambiente</span>
               </div>
-              <p className="text-[#555555] leading-relaxed">
+              <p className="text-ink-secondary leading-relaxed">
                 Defina <code className="font-mono font-bold">VITE_SUPABASE_URL</code> e{' '}
                 <code className="font-mono font-bold">VITE_SUPABASE_ANON_KEY</code> no arquivo{' '}
                 <code className="font-mono">.env</code> (ou na Vercel) para habilitar login online.
@@ -145,7 +143,7 @@ export function AuthPage() {
 
           {/* Seletor Entrar / Criar conta */}
           {mode !== 'reset' && (
-            <div className="grid grid-cols-2 gap-1 p-1 rounded-md bg-[#F5F5F5] border border-[#EAEAEA]">
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-md bg-inset border border-subtle">
               <button
                 type="button"
                 onClick={() => {
@@ -155,8 +153,8 @@ export function AuthPage() {
                 }}
                 className={`h-9 rounded text-xs font-bold cursor-pointer transition-colors ${
                   mode === 'login'
-                    ? 'bg-[#FFFFFF] text-[#111111] border border-[#EAEAEA]'
-                    : 'text-[#555555] hover:text-[#111111]'
+                    ? 'bg-surface text-ink border border-strong'
+                    : 'text-ink-secondary hover:text-ink'
                 }`}
               >
                 Entrar
@@ -170,8 +168,8 @@ export function AuthPage() {
                 }}
                 className={`h-9 rounded text-xs font-bold cursor-pointer transition-colors ${
                   mode === 'signup'
-                    ? 'bg-[#FFFFFF] text-[#111111] border border-[#EAEAEA]'
-                    : 'text-[#555555] hover:text-[#111111]'
+                    ? 'bg-surface text-ink border border-strong'
+                    : 'text-ink-secondary hover:text-ink'
                 }`}
               >
                 Criar Conta
@@ -182,24 +180,26 @@ export function AuthPage() {
           <form onSubmit={handleSubmit} className="space-y-4">
             {mode === 'signup' && (
               <label className="block space-y-1">
-                <span className="text-xs font-bold text-[#333333]">Nome ou Apelido na Mesa</span>
+                <span className="text-xs font-bold text-ink-secondary">
+                  Nome ou Apelido na Mesa
+                </span>
                 <div className="relative">
-                  <User className="w-4 h-4 text-[#767676] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <User className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
                     placeholder="Ex: Mestre Pedro"
-                    className="w-full h-10 pl-9 pr-3 rounded-md border border-[#C4C4C4] text-sm text-[#111111] focus:outline-none focus:border-[#E0007A]"
+                    className="w-full h-10 pl-9 pr-3 rounded-md bg-inset border border-strong text-sm text-ink placeholder:text-ink-muted focus:outline-none focus:border-accent"
                   />
                 </div>
               </label>
             )}
 
             <label className="block space-y-1">
-              <span className="text-xs font-bold text-[#333333]">E-mail</span>
+              <span className="text-xs font-bold text-ink-secondary">E-mail</span>
               <div className="relative">
-                <Mail className="w-4 h-4 text-[#767676] absolute left-3 top-1/2 -translate-y-1/2" />
+                <Mail className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="email"
                   required
@@ -207,7 +207,7 @@ export function AuthPage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="voce@exemplo.com"
-                  className="w-full h-10 pl-9 pr-3 rounded-md border border-[#C4C4C4] text-sm text-[#111111] focus:outline-none focus:border-[#E0007A]"
+                  className="w-full h-10 pl-9 pr-3 rounded-md bg-inset border border-strong text-sm text-ink placeholder:text-ink-muted focus:outline-none focus:border-accent"
                 />
               </div>
             </label>
@@ -215,7 +215,7 @@ export function AuthPage() {
             {mode !== 'reset' && (
               <label className="block space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#333333]">Senha</span>
+                  <span className="text-xs font-bold text-ink-secondary">Senha</span>
                   {mode === 'login' && (
                     <button
                       type="button"
@@ -224,14 +224,14 @@ export function AuthPage() {
                         setError(null);
                         setSuccessMessage(null);
                       }}
-                      className="text-xs font-semibold text-[#9B0059] hover:text-[#E0007A] cursor-pointer"
+                      className="text-xs font-semibold text-accent hover:text-accent-hover cursor-pointer"
                     >
                       Esqueci minha senha
                     </button>
                   )}
                 </div>
                 <div className="relative">
-                  <Lock className="w-4 h-4 text-[#767676] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Lock className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="password"
                     required
@@ -240,21 +240,21 @@ export function AuthPage() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Mínimo 6 caracteres"
-                    className="w-full h-10 pl-9 pr-3 rounded-md border border-[#C4C4C4] text-sm text-[#111111] focus:outline-none focus:border-[#E0007A]"
+                    className="w-full h-10 pl-9 pr-3 rounded-md bg-inset border border-strong text-sm text-ink placeholder:text-ink-muted focus:outline-none focus:border-accent"
                   />
                 </div>
               </label>
             )}
 
             {error && (
-              <div className="p-2.5 rounded-md bg-[#FDF2F2] border border-[#D93025] text-xs text-[#9B1C1C] flex items-center gap-2">
+              <div className="p-2.5 rounded-md bg-crimson-soft border border-crimson text-xs text-[var(--danger-text)] flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
                 <span>{error}</span>
               </div>
             )}
 
             {successMessage && (
-              <div className="p-2.5 rounded-md bg-[#EDF7F0] border border-[#2E9E5B] text-xs text-[#1E6B3D] flex items-center gap-2">
+              <div className="p-2.5 rounded-md bg-verdigris-soft border border-verdigris text-xs text-[var(--success-text)] flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>{successMessage}</span>
               </div>
@@ -263,7 +263,7 @@ export function AuthPage() {
             <button
               type="submit"
               disabled={submitting || !isConfigured}
-              className="w-full h-10 rounded-md bg-[#E0007A] hover:bg-[#C4006B] text-[#FFFFFF] text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 transition-colors"
+              className="w-full h-10 rounded-md bg-accent hover:bg-accent-hover text-accent-contrast text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 transition-colors"
             >
               {submitting ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -289,7 +289,7 @@ export function AuthPage() {
                   setError(null);
                   setSuccessMessage(null);
                 }}
-                className="w-full text-xs font-semibold text-[#555555] hover:text-[#111111] cursor-pointer"
+                className="w-full text-xs font-semibold text-ink-secondary hover:text-ink cursor-pointer"
               >
                 Voltar para o login
               </button>

@@ -1,6 +1,6 @@
-# MesaViva — Plataforma Web para RPG de Mesa
+# ProjetoRPG — Plataforma Web para RPG de Mesa
 
-Aplicação web responsiva (PC e mobile) para RPG de mesa presencial e online, com **Ficha Digital D&D 5e**, **Importador/Editor de PDF**, **Criador de Tokens**, **Mapa Tático Interativo (normal, expandido e `/mesa`)**, **Escudo do Mestre** e **sincronização em tempo real com Supabase (Postgres + Storage + Realtime)** — funcionando 100% na **Vercel** sem precisar de servidor Node.js separado.
+Aplicação web responsiva (PC e mobile) para RPG de mesa presencial e online, com **Ficha Digital D&D 5e**, **Importador/Editor de PDF**, **Criador de Tokens**, **Mapa Tático Interativo (normal, expandido e projeção dedicada)**, **Escudo do Mestre**, **Tema Automático Claro (Branco + Vermelho) / Escuro (Cinza Escuro + Azul)** e **sincronização em tempo real com Supabase (Postgres + Storage + Realtime)** — funcionando 100% na **Vercel** sem precisar de servidor Node.js separado.
 
 ---
 
@@ -24,7 +24,7 @@ VITE_SUPABASE_URL=https://SEU-PROJETO.supabase.co
 VITE_SUPABASE_ANON_KEY=sua-chave-publica-anon-ou-publishable
 ```
 
-> **Modo Offline:** Caso as variáveis não estejam configuradas ou o dispositivo fique sem internet, o MesaViva continua funcionando localmente via `IndexedDB` + `localStorage` e sincroniza automaticamente ao conectar em uma sessão.
+> **Modo Offline:** Caso as variáveis não estejam configuradas ou o dispositivo fique sem internet, o ProjetoRPG continua funcionando localmente via `IndexedDB` + `localStorage` e sincroniza automaticamente ao conectar em uma sessão.
 
 ---
 

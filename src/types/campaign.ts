@@ -10,7 +10,8 @@ export interface Campaign {
   name: string;
   system: string;
   description?: string;
-  activeMapId?: string;
+  activeMapId?: string | null;
+  isMapLive?: boolean;
   createdAt: number;
   updatedAt: number;
 }

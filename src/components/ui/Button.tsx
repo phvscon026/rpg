@@ -6,36 +6,23 @@ type ButtonSize = 'sm' | 'md' | 'lg';
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   size?: ButtonSize;
-  /** 'dark' (padrão) para as telas de mesa imersivas; 'light' para o hub claro. */
+  /** Mantido por compatibilidade de assinatura — usa tokens semânticos automáticos claro/escuro. */
   tone?: 'dark' | 'light';
   icon?: ReactNode;
   fullWidth?: boolean;
 }
 
-const darkVariantClasses: Record<ButtonVariant, string> = {
+const variantClasses: Record<ButtonVariant, string> = {
   primary:
-    'bg-brass text-canvas hover:bg-brass-hover active:scale-[0.98] font-semibold border border-brass',
+    'bg-accent text-accent-contrast hover:bg-accent-hover active:scale-[0.98] font-bold border border-accent',
   secondary:
-    'bg-elevated text-ink hover:bg-[#2C2823] active:scale-[0.98] border border-strong font-medium',
+    'bg-surface text-ink hover:bg-elevated active:scale-[0.98] border border-strong font-semibold',
   ghost:
-    'bg-transparent text-ink-secondary hover:bg-elevated hover:text-ink border border-transparent',
+    'bg-transparent text-ink-secondary hover:bg-elevated hover:text-ink border border-transparent font-medium',
   danger:
-    'bg-crimson text-ink hover:bg-crimson-hover active:scale-[0.98] border border-crimson font-semibold',
+    'bg-crimson text-accent-contrast hover:bg-crimson-hover active:scale-[0.98] border border-crimson font-bold',
   success:
-    'bg-verdigris text-ink hover:bg-verdigris-hover active:scale-[0.98] border border-verdigris font-semibold',
-};
-
-const lightVariantClasses: Record<ButtonVariant, string> = {
-  primary:
-    'bg-brass text-canvas hover:bg-brass-hover active:scale-[0.98] font-semibold border border-brass',
-  secondary:
-    'bg-[#FFFFFF] text-[#111111] hover:bg-[#F5F5F5] active:scale-[0.98] border border-[#C4C4C4] font-medium',
-  ghost:
-    'bg-transparent text-[#555555] hover:bg-[#F5F5F5] hover:text-[#111111] border border-transparent',
-  danger:
-    'bg-[#D93025] text-[#FFFFFF] hover:bg-[#B91C1C] active:scale-[0.98] border border-[#D93025] font-semibold',
-  success:
-    'bg-verdigris text-[#FFFFFF] hover:bg-verdigris-hover active:scale-[0.98] border border-verdigris font-semibold',
+    'bg-verdigris text-accent-contrast hover:bg-verdigris-hover active:scale-[0.98] border border-verdigris font-bold',
 };
 
 const sizeClasses: Record<ButtonSize, string> = {
@@ -47,7 +34,7 @@ const sizeClasses: Record<ButtonSize, string> = {
 export function Button({
   variant = 'secondary',
   size = 'md',
-  tone = 'dark',
+  tone: _tone,
   icon,
   fullWidth = false,
   className = '',
@@ -55,13 +42,10 @@ export function Button({
   disabled,
   ...props
 }: ButtonProps) {
-  const variantClasses =
-    tone === 'light' ? lightVariantClasses : darkVariantClasses;
-
   return (
     <button
       disabled={disabled}
-      className={`inline-flex items-center justify-center transition-all duration-150 cursor-pointer select-none disabled:opacity-45 disabled:pointer-events-none ${variantClasses[variant]} ${sizeClasses[size]} ${fullWidth ? 'w-full' : ''} ${className}`}
+      className={`inline-flex items-center justify-center transition-colors duration-150 cursor-pointer select-none disabled:opacity-45 disabled:pointer-events-none ${variantClasses[variant]} ${sizeClasses[size]} ${fullWidth ? 'w-full' : ''} ${className}`}
       {...props}
     >
       {icon && <span className="shrink-0">{icon}</span>}

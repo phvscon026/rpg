@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import { AlertTriangle, Loader2, Trash2, X } from 'lucide-react';
 import type { Character } from '../../types';
 
@@ -62,13 +62,13 @@ export function DeleteCharactersBatchModal({
       onClick={submitting ? undefined : onClose}
     >
       <div
-        className="w-full max-w-md rounded-lg bg-[#FFFFFF] border border-[#EAEAEA] text-[#111111] shadow-xl overflow-hidden"
+        className="w-full max-w-md rounded-lg bg-surface border border-subtle text-ink shadow-xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-5 py-4 border-b border-[#EAEAEA] flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-[#D93025]">
+        <div className="px-5 py-4 border-b border-subtle flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-[var(--danger-text)]">
             <AlertTriangle className="w-5 h-5 shrink-0" />
-            <h2 className="text-base font-extrabold text-[#111111]">
+            <h2 className="text-base font-extrabold text-ink">
               {isMultiple ? `Apagar ${targets.length} fichas?` : 'Apagar ficha de personagem?'}
             </h2>
           </div>
@@ -77,7 +77,7 @@ export function DeleteCharactersBatchModal({
             disabled={submitting}
             onClick={onClose}
             aria-label="Fechar confirmação"
-            className="p-1 text-[#767676] hover:text-[#111111] cursor-pointer"
+            className="p-1 text-ink-muted hover:text-ink cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -88,16 +88,16 @@ export function DeleteCharactersBatchModal({
             {targets.map((ch) => (
               <div
                 key={ch.id}
-                className="px-3 py-2 rounded-md bg-[#FAFAFA] border border-[#EAEAEA] flex items-center justify-between gap-2"
+                className="px-3 py-2 rounded-md bg-canvas border border-subtle flex items-center justify-between gap-2"
               >
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-[#111111] truncate">{ch.name}</div>
-                  <div className="text-[11px] text-[#767676] truncate">
+                  <div className="text-xs font-bold text-ink truncate">{ch.name}</div>
+                  <div className="text-[11px] text-ink-muted truncate">
                     {ch.race} • {ch.className} Nv. {ch.level}
                   </div>
                 </div>
                 {(ch.pdfSheetBlobId || ch.pdfSheetUrl) && (
-                  <span className="px-1.5 py-0.5 rounded bg-[#FDF5F9] border border-[#EEDCE6] text-[10px] font-bold text-[#9B0059] shrink-0">
+                  <span className="px-1.5 py-0.5 rounded bg-accent-soft border border-accent-border text-[10px] font-bold text-accent-text shrink-0">
                     PDF
                   </span>
                 )}
@@ -105,7 +105,7 @@ export function DeleteCharactersBatchModal({
             ))}
           </div>
 
-          <div className="p-3 rounded-md bg-[#FDF2F2] border border-[#D93025]/40 text-xs text-[#9B1C1C] space-y-1">
+          <div className="p-3 rounded-md bg-crimson-soft border border-crimson/40 text-xs text-[var(--danger-text)] space-y-1">
             <p className="font-bold">Exclusão definitiva na mesa e neste dispositivo:</p>
             <p>
               {isMultiple
@@ -121,7 +121,7 @@ export function DeleteCharactersBatchModal({
           </div>
 
           {error && (
-            <div className="p-2.5 rounded-md bg-[#FDF2F2] border border-[#D93025] text-xs text-[#9B1C1C]">
+            <div className="p-2.5 rounded-md bg-crimson-soft border border-crimson text-xs text-[var(--danger-text)]">
               {error}
             </div>
           )}
@@ -131,7 +131,7 @@ export function DeleteCharactersBatchModal({
               type="button"
               disabled={submitting}
               onClick={onClose}
-              className="h-9 px-4 rounded-md border border-[#C4C4C4] bg-[#FFFFFF] hover:bg-[#F5F5F5] text-xs font-semibold text-[#333333] cursor-pointer"
+              className="h-9 px-4 rounded-md border border-strong bg-surface hover:bg-inset text-xs font-semibold text-ink-secondary cursor-pointer"
             >
               Cancelar
             </button>
@@ -139,7 +139,7 @@ export function DeleteCharactersBatchModal({
               type="button"
               disabled={submitting}
               onClick={() => void handleConfirm()}
-              className="h-9 px-4 rounded-md bg-[#D93025] hover:bg-[#B91C1C] text-[#FFFFFF] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              className="h-9 px-4 rounded-md bg-crimson hover:bg-crimson-hover text-accent-contrast text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
               {submitting ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />

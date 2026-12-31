@@ -29,7 +29,7 @@ export function BackupModal({ open, onClose, activeCampaign, onImported }: Backu
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '');
       const date = new Date().toISOString().slice(0, 10);
-      triggerJsonDownload(`mesaviva-${slug || 'campanha'}-${date}.json`, json);
+      triggerJsonDownload(`projetorpg-${slug || 'campanha'}-${date}.json`, json);
       setStatus({ type: 'success', message: 'Backup exportado com sucesso!' });
     } catch (err) {
       setStatus({

@@ -13,6 +13,7 @@ import { TableScreenPage } from './features/vtt/TableScreenPage';
 import { CharacterBuilderPage } from './features/builder/CharacterBuilderPage';
 import { Dnd5eSheetEditorPage } from './features/characters/Dnd5eSheetEditorPage';
 import { PlayerSessionPage } from './features/session/PlayerSessionPage';
+import { TableRoomPage } from './features/room/TableRoomPage';
 
 function RequireGmRoute({ children }: { children: ReactNode }) {
   const { role, sessionId, gmToken, clearActiveSession, setGuardNotice } = useSessionStore();
@@ -82,6 +83,7 @@ export function App() {
           {/* Rotas públicas */}
           <Route path="/login" element={<AuthPage />} />
           <Route path="/mesa" element={<TableScreenPage />} />
+          <Route path="/sala/:campaignId/projecao" element={<TableScreenPage />} />
 
           {/* Rotas protegidas por Supabase Auth */}
           <Route
@@ -89,6 +91,14 @@ export function App() {
             element={
               <ProtectedRoute>
                 <HomePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/sala/:campaignId"
+            element={
+              <ProtectedRoute>
+                <TableRoomPage />
               </ProtectedRoute>
             }
           />

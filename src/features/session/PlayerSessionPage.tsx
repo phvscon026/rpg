@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+﻿import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BookOpen, Dices, LogOut, Map as MapIcon } from 'lucide-react';
 import { db } from '../../db/database';
@@ -160,34 +160,34 @@ export function PlayerSessionPage() {
   }
 
   return (
-    <div className="min-h-dvh bg-[#FAFAFA] text-[#111111] flex flex-col">
+    <div className="min-h-dvh bg-canvas text-ink flex flex-col">
       {/* Barra Superior Exclusiva do Jogador na Sessão (zero controles do Mestre) */}
-      <header className="sticky top-0 z-30 bg-[#FFFFFF] border-b border-[#EAEAEA] safe-pt">
+      <header className="sticky top-0 z-30 bg-surface border-b border-subtle safe-pt">
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
           {/* Esquerda: Nome da Campanha + Código da Mesa */}
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="px-2.5 py-1 rounded-md bg-[#FDF5F9] border border-[#EEDCE6] text-xs font-mono font-extrabold tracking-widest text-[#9B0059] shrink-0">
+            <span className="px-2.5 py-1 rounded-md bg-accent-soft border border-accent-border text-xs font-mono font-extrabold tracking-widest text-accent-text shrink-0">
               {formattedCode || roomCode}
             </span>
             <div className="min-w-0">
-              <h1 className="text-sm sm:text-base font-extrabold text-[#111111] truncate leading-tight">
+              <h1 className="text-sm sm:text-base font-extrabold text-ink truncate leading-tight">
                 {sessionCampaignName || 'Mesa de RPG'}
               </h1>
-              <p className="text-[11px] text-[#767676] truncate hidden sm:block">
+              <p className="text-[11px] text-ink-muted truncate hidden sm:block">
                 Jogador: {playerName || 'Conectado'}
               </p>
             </div>
           </div>
 
           {/* Centro: Abas exclusivas permitidas (Mapa | Livros PDF) */}
-          <nav className="flex items-center gap-1 bg-[#F5F5F5] p-1 rounded-md border border-[#EAEAEA]">
+          <nav className="flex items-center gap-1 bg-inset p-1 rounded-md border border-subtle">
             <button
               type="button"
               onClick={() => setActiveTab('map')}
               className={`h-8 px-3 rounded text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                 activeTab === 'map'
-                  ? 'bg-[#E0007A] text-[#FFFFFF]'
-                  : 'text-[#555555] hover:text-[#111111]'
+                  ? 'bg-accent text-accent-contrast'
+                  : 'text-ink-secondary hover:text-ink'
               }`}
             >
               <MapIcon className="w-3.5 h-3.5" />
@@ -199,8 +199,8 @@ export function PlayerSessionPage() {
               onClick={() => setActiveTab('books')}
               className={`h-8 px-3 rounded text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                 activeTab === 'books'
-                  ? 'bg-[#E0007A] text-[#FFFFFF]'
-                  : 'text-[#555555] hover:text-[#111111]'
+                  ? 'bg-accent text-accent-contrast'
+                  : 'text-ink-secondary hover:text-ink'
               }`}
             >
               <BookOpen className="w-3.5 h-3.5" />
@@ -213,16 +213,16 @@ export function PlayerSessionPage() {
             <button
               type="button"
               onClick={() => setDiceOpen(true)}
-              className="h-9 px-3 rounded-md border border-[#C4C4C4] bg-[#FFFFFF] hover:border-[#E0007A] text-xs font-bold text-[#111111] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="h-9 px-3 rounded-md border border-strong bg-surface hover:border-accent text-xs font-bold text-ink inline-flex items-center gap-1.5 cursor-pointer transition-colors"
             >
-              <Dices className="w-4 h-4 text-[#E0007A]" />
+              <Dices className="w-4 h-4 text-accent" />
               <span className="hidden sm:inline">Dados</span>
             </button>
 
             <button
               type="button"
               onClick={() => void handleLeaveSession()}
-              className="h-9 px-3 rounded-md border border-[#EAEAEA] hover:border-[#D93025] bg-[#FFFFFF] hover:bg-[#FDF2F2] text-xs font-bold text-[#555555] hover:text-[#D93025] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="h-9 px-3 rounded-md border border-subtle hover:border-crimson bg-surface hover:bg-crimson-soft text-xs font-bold text-ink-secondary hover:text-[var(--danger-text)] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Sair da Mesa</span>
@@ -235,7 +235,7 @@ export function PlayerSessionPage() {
       <main className="flex-1 max-w-[1600px] w-full mx-auto p-3 sm:p-4">
         {activeTab === 'map' ? (
           <div className="rounded-lg bg-[#11100E] p-2.5">
-            <InteractiveTacticalMap campaignId={activeCampaignId} />
+            <InteractiveTacticalMap campaignId={activeCampaignId} viewerRole="player" />
           </div>
         ) : (
           <SessionPdfLibrary
@@ -248,7 +248,7 @@ export function PlayerSessionPage() {
       </main>
 
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-lg bg-[#111111] text-[#FFFFFF] text-xs font-semibold shadow-lg">
+        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-lg bg-ink text-canvas text-xs font-semibold shadow-lg">
           {toast}
         </div>
       )}

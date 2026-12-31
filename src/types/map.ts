@@ -13,14 +13,18 @@ export interface MapDrawingStroke {
 export interface MapToken {
   id: string;
   label: string;
-  kind: 'player' | 'monster' | 'npc';
+  kind: 'player' | 'monster' | 'npc' | 'marker';
   sourceId?: string;
+  /** ID da ficha do personagem dono deste token (permite movimentação pelo jogador) */
+  ownerCharacterId?: string | null;
+  /** ID do jogador na sessão dono deste token */
+  ownerPlayerId?: string | null;
   x: number; // coordenadas no espaço do mapa (px)
   y: number;
   size: TokenSize;
   borderColor: string;
   avatarBlobId?: string;
-  /** URL relativa do token físico no servidor (/uploads/tokens/...) */
+  /** URL relativa ou pública do token no Storage */
   imageUrl?: string;
   /** PV rápido (uso exclusivo do Mestre para monstros/NPCs — nunca exibido em /mesa) */
   hpCurrent?: number;

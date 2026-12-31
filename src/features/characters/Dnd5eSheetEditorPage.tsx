@@ -1,4 +1,4 @@
-import { generateUUID } from '../../utils/uuid';
+﻿import { generateUUID } from '../../utils/uuid';
 import { assetUrl } from '../../utils/api';
 import { deleteAssets, uploadAsset } from '../../services/supabase/storage';
 import { upsertCharacterRemote } from '../../services/supabase/sync';
@@ -221,7 +221,7 @@ export function Dnd5eSheetEditorPage() {
 
   if (!character) {
     return (
-      <div className="min-h-dvh bg-[#FFFFFF] text-[#767676] flex items-center justify-center text-sm">
+      <div className="min-h-dvh bg-surface text-ink-muted flex items-center justify-center text-sm">
         Carregando ficha D&amp;D 5e...
       </div>
     );
@@ -266,15 +266,15 @@ export function Dnd5eSheetEditorPage() {
   }
 
   return (
-    <div className="min-h-dvh bg-[#FAFAFA] text-[#111111] flex flex-col">
+    <div className="min-h-dvh bg-canvas text-ink flex flex-col">
       {/* Barra Superior Fixa — Design Editorial Claro MesaViva */}
-      <header className="sticky top-0 z-30 bg-[#FFFFFF] border-b border-[#EAEAEA]">
+      <header className="sticky top-0 z-30 bg-surface border-b border-subtle">
         <div className="max-w-[1280px] mx-auto px-4 sm:px-6 min-h-16 py-2 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => navigate('/?view=personagens')}
-              className="h-9 px-2.5 rounded-md border border-[#EAEAEA] hover:border-[#C4C4C4] text-[#333333] hover:text-[#111111] inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
+              className="h-9 px-2.5 rounded-md border border-subtle hover:border-strong text-ink-secondary hover:text-ink inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
               <span className="hidden sm:inline">Personagens</span>
@@ -284,7 +284,7 @@ export function Dnd5eSheetEditorPage() {
               type="button"
               onClick={() => setTokenModalOpen(true)}
               title="Editar Token do Mapa"
-              className="w-10 h-10 rounded-full border-2 overflow-hidden shrink-0 bg-[#1C1C1F] flex items-center justify-center text-xs font-bold text-[#FFFFFF] cursor-pointer"
+              className="w-10 h-10 rounded-full border-2 overflow-hidden shrink-0 bg-[#1C1C1F] flex items-center justify-center text-xs font-bold text-accent-contrast cursor-pointer"
               style={{ borderColor: character.avatarColor || '#E0007A' }}
             >
               {tokenSrc ? (
@@ -295,10 +295,10 @@ export function Dnd5eSheetEditorPage() {
             </button>
 
             <div className="min-w-0">
-              <h1 className="text-base sm:text-lg font-extrabold text-[#111111] truncate leading-tight">
+              <h1 className="text-base sm:text-lg font-extrabold text-ink truncate leading-tight">
                 {character.name}
               </h1>
-              <p className="text-xs text-[#767676] truncate">
+              <p className="text-xs text-ink-muted truncate">
                 {character.race} • {character.className} Nv. {character.level}
               </p>
             </div>
@@ -308,9 +308,9 @@ export function Dnd5eSheetEditorPage() {
             <button
               type="button"
               onClick={() => setTokenModalOpen(true)}
-              className="h-9 px-3 rounded-md border border-[#C4C4C4] bg-[#FFFFFF] hover:border-[#E0007A] text-[#111111] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="h-9 px-3 rounded-md border border-strong bg-surface hover:border-accent text-ink text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
             >
-              <CircleDot className="w-3.5 h-3.5 text-[#E0007A]" />
+              <CircleDot className="w-3.5 h-3.5 text-accent" />
               <span>Token do Mapa</span>
             </button>
 
@@ -321,9 +321,9 @@ export function Dnd5eSheetEditorPage() {
                 setRole('player');
                 navigate('/jogador');
               }}
-              className="h-9 px-3 rounded-md border border-[#C4C4C4] bg-[#FFFFFF] hover:bg-[#F5F5F5] text-[#333333] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              className="h-9 px-3 rounded-md border border-strong bg-surface hover:bg-inset text-ink-secondary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <Swords className="w-3.5 h-3.5 text-[#9B0059]" />
+              <Swords className="w-3.5 h-3.5 text-accent-text" />
               <span className="hidden md:inline">Modo Mesa</span>
             </button>
 
@@ -333,8 +333,8 @@ export function Dnd5eSheetEditorPage() {
               onClick={() => void handleManualSave()}
               className={`h-9 px-4 rounded-md text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                 savedBadge
-                  ? 'bg-[#2E9E5B] text-[#FFFFFF]'
-                  : 'bg-[#E0007A] hover:bg-[#C4006B] text-[#FFFFFF]'
+                  ? 'bg-[#2E9E5B] text-accent-contrast'
+                  : 'bg-accent hover:bg-accent-hover text-accent-contrast'
               }`}
             >
               {saving ? (
@@ -367,8 +367,8 @@ export function Dnd5eSheetEditorPage() {
                 onClick={() => switchTab(item.id)}
                 className={`px-3.5 py-2.5 text-xs sm:text-sm font-bold whitespace-nowrap inline-flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
                   active
-                    ? 'border-[#E0007A] text-[#E0007A]'
-                    : 'border-transparent text-[#555555] hover:text-[#111111]'
+                    ? 'border-accent text-accent'
+                    : 'border-transparent text-ink-secondary hover:text-ink'
                 }`}
               >
                 {item.icon}
@@ -385,33 +385,33 @@ export function Dnd5eSheetEditorPage() {
         {tab === 'geral' && (
           <div className="space-y-6">
             {/* Cabeçalho Oficial Página 1 */}
-            <section className="p-5 rounded-lg bg-[#FFFFFF] border border-[#EAEAEA] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <section className="p-5 rounded-lg bg-surface border border-subtle grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
               <label className="space-y-1">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#767676]">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
                   Nome do Personagem
                 </span>
                 <input
                   type="text"
                   value={character.name}
                   onChange={(e) => void patchChar({ name: e.target.value })}
-                  className="w-full h-9 px-3 rounded-md border border-[#C4C4C4] text-sm font-bold text-[#111111] focus:outline-none focus:border-[#E0007A]"
+                  className="w-full h-9 px-3 rounded-md border border-strong text-sm font-bold text-ink focus:outline-none focus:border-accent"
                 />
               </label>
 
               <div className="grid grid-cols-[1fr_76px] gap-2">
                 <label className="space-y-1">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#767676]">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
                     Classe
                   </span>
                   <input
                     type="text"
                     value={character.className}
                     onChange={(e) => void patchChar({ className: e.target.value })}
-                    className="w-full h-9 px-3 rounded-md border border-[#C4C4C4] text-sm text-[#111111] focus:outline-none focus:border-[#E0007A]"
+                    className="w-full h-9 px-3 rounded-md border border-strong text-sm text-ink focus:outline-none focus:border-accent"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#767676]">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
                     Nível
                   </span>
                   <input
@@ -424,13 +424,13 @@ export function Dnd5eSheetEditorPage() {
                         level: Math.max(1, Math.min(20, parseInt(e.target.value, 10) || 1)),
                       })
                     }
-                    className="w-full h-9 px-2 rounded-md border border-[#C4C4C4] text-sm font-bold text-center tabular-stat focus:outline-none focus:border-[#E0007A]"
+                    className="w-full h-9 px-2 rounded-md border border-strong text-sm font-bold text-center tabular-stat focus:outline-none focus:border-accent"
                   />
                 </label>
               </div>
 
               <label className="space-y-1">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#767676]">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
                   Antecedente
                 </span>
                 <input
@@ -438,12 +438,12 @@ export function Dnd5eSheetEditorPage() {
                   value={character.background ?? ''}
                   onChange={(e) => void patchChar({ background: e.target.value })}
                   placeholder="Ex: Soldado, Sábio..."
-                  className="w-full h-9 px-3 rounded-md border border-[#C4C4C4] text-sm text-[#111111] focus:outline-none focus:border-[#E0007A]"
+                  className="w-full h-9 px-3 rounded-md border border-strong text-sm text-ink focus:outline-none focus:border-accent"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#767676]">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
                   Nome do Jogador
                 </span>
                 <input
@@ -451,24 +451,24 @@ export function Dnd5eSheetEditorPage() {
                   value={character.playerName ?? ''}
                   onChange={(e) => void patchChar({ playerName: e.target.value })}
                   placeholder="Seu nome"
-                  className="w-full h-9 px-3 rounded-md border border-[#C4C4C4] text-sm text-[#111111] focus:outline-none focus:border-[#E0007A]"
+                  className="w-full h-9 px-3 rounded-md border border-strong text-sm text-ink focus:outline-none focus:border-accent"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#767676]">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
                   Raça / Espécie
                 </span>
                 <input
                   type="text"
                   value={character.race}
                   onChange={(e) => void patchChar({ race: e.target.value })}
-                  className="w-full h-9 px-3 rounded-md border border-[#C4C4C4] text-sm text-[#111111] focus:outline-none focus:border-[#E0007A]"
+                  className="w-full h-9 px-3 rounded-md border border-strong text-sm text-ink focus:outline-none focus:border-accent"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#767676]">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
                   Alinhamento
                 </span>
                 <input
@@ -476,12 +476,12 @@ export function Dnd5eSheetEditorPage() {
                   value={character.alignment ?? ''}
                   onChange={(e) => void patchChar({ alignment: e.target.value })}
                   placeholder="Ex: Leal e Bom"
-                  className="w-full h-9 px-3 rounded-md border border-[#C4C4C4] text-sm text-[#111111] focus:outline-none focus:border-[#E0007A]"
+                  className="w-full h-9 px-3 rounded-md border border-strong text-sm text-ink focus:outline-none focus:border-accent"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#767676]">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
                   Pontos de Experiência (XP)
                 </span>
                 <input
@@ -493,7 +493,7 @@ export function Dnd5eSheetEditorPage() {
                       experiencePoints: Math.max(0, parseInt(e.target.value, 10) || 0),
                     })
                   }
-                  className="w-full h-9 px-3 rounded-md border border-[#C4C4C4] text-sm tabular-stat text-[#111111] focus:outline-none focus:border-[#E0007A]"
+                  className="w-full h-9 px-3 rounded-md border border-strong text-sm tabular-stat text-ink focus:outline-none focus:border-accent"
                 />
               </label>
 
@@ -503,8 +503,8 @@ export function Dnd5eSheetEditorPage() {
                   onClick={() => void patchChar({ inspiration: inspirationCount > 0 ? 0 : 1 })}
                   className={`flex-1 h-9 px-3 rounded-md border text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                     inspirationCount > 0
-                      ? 'bg-[#FDF5F9] border-[#E0007A] text-[#E0007A]'
-                      : 'bg-[#FFFFFF] border-[#C4C4C4] text-[#555555]'
+                      ? 'bg-accent-soft border-accent text-accent'
+                      : 'bg-surface border-strong text-ink-secondary'
                   }`}
                 >
                   <Sparkles className="w-3.5 h-3.5" />
@@ -518,13 +518,13 @@ export function Dnd5eSheetEditorPage() {
               {/* COLUNA ESQUERDA: Atributos + Proficiência + Salvaguardas + Perícias */}
               <div className="space-y-4">
                 {/* 6 Atributos */}
-                <div className="p-4 rounded-lg bg-[#FFFFFF] border border-[#EAEAEA] space-y-3">
+                <div className="p-4 rounded-lg bg-surface border border-subtle space-y-3">
                   <div className="flex items-center justify-between border-b border-[#F0F0F0] pb-2">
-                    <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#111111]">
+                    <h2 className="text-xs font-extrabold uppercase tracking-wider text-ink">
                       Atributos
                     </h2>
                     <div className="flex items-center gap-1.5 text-xs">
-                      <span className="text-[#767676] font-semibold">Proficiência</span>
+                      <span className="text-ink-muted font-semibold">Proficiência</span>
                       {editingKey === 'prof' ? (
                         <input
                           type="text"
@@ -551,7 +551,7 @@ export function Dnd5eSheetEditorPage() {
                             if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
                             if (e.key === 'Escape') setEditingKey(null);
                           }}
-                          className="w-12 h-6 px-1.5 rounded border border-[#E0007A] text-right font-bold tabular-stat"
+                          className="w-12 h-6 px-1.5 rounded border border-accent text-right font-bold tabular-stat"
                         />
                       ) : (
                         <button
@@ -563,8 +563,8 @@ export function Dnd5eSheetEditorPage() {
                           title="Clique para editar manualmente o Bônus de Proficiência"
                           className={`px-2 py-0.5 rounded font-bold tabular-stat cursor-text border ${
                             isProfManual
-                              ? 'bg-[#FDF5F9] border-dashed border-[#E0007A] text-[#E0007A]'
-                              : 'bg-[#FDF5F9] border-[#EEDCE6] text-[#9B0059]'
+                              ? 'bg-accent-soft border-dashed border-accent text-accent'
+                              : 'bg-accent-soft border-accent-border text-accent-text'
                           }`}
                         >
                           {formatModifier(profBonus)}
@@ -580,12 +580,12 @@ export function Dnd5eSheetEditorPage() {
                       return (
                         <div
                           key={ab}
-                          className="p-2 rounded-md bg-[#FAFAFA] border border-[#EAEAEA] flex flex-col items-center gap-1"
+                          className="p-2 rounded-md bg-canvas border border-subtle flex flex-col items-center gap-1"
                         >
-                          <span className="text-[10px] font-extrabold text-[#9B0059]">
+                          <span className="text-[10px] font-extrabold text-accent-text">
                             {ABILITY_LABELS[ab].short}
                           </span>
-                          <span className="text-xl font-extrabold text-[#111111] tabular-stat leading-none">
+                          <span className="text-xl font-extrabold text-ink tabular-stat leading-none">
                             {formatModifier(mod)}
                           </span>
                           <input
@@ -602,7 +602,7 @@ export function Dnd5eSheetEditorPage() {
                                 },
                               })
                             }
-                            className="w-12 h-6 rounded border border-[#C4C4C4] bg-[#FFFFFF] text-center text-xs font-bold tabular-stat focus:outline-none focus:border-[#E0007A]"
+                            className="w-12 h-6 rounded border border-strong bg-surface text-center text-xs font-bold tabular-stat focus:outline-none focus:border-accent"
                           />
                         </div>
                       );
@@ -610,18 +610,18 @@ export function Dnd5eSheetEditorPage() {
                   </div>
 
                   {/* Sabedoria Passiva (Percepção) */}
-                  <div className="flex items-center justify-between px-3 py-2 rounded-md bg-[#FDF5F9] border border-[#EEDCE6] text-xs font-bold">
-                    <span className="inline-flex items-center gap-1.5 text-[#333333]">
-                      <Eye className="w-3.5 h-3.5 text-[#E0007A]" />
+                  <div className="flex items-center justify-between px-3 py-2 rounded-md bg-accent-soft border border-accent-border text-xs font-bold">
+                    <span className="inline-flex items-center gap-1.5 text-ink-secondary">
+                      <Eye className="w-3.5 h-3.5 text-accent" />
                       Sabedoria Passiva (Percepção)
                     </span>
-                    <span className="text-sm text-[#9B0059] tabular-stat">{passivePerception}</span>
+                    <span className="text-sm text-accent-text tabular-stat">{passivePerception}</span>
                   </div>
                 </div>
 
                 {/* Salvaguardas (6 Atributos) */}
-                <div className="p-4 rounded-lg bg-[#FFFFFF] border border-[#EAEAEA] space-y-2">
-                  <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#111111] border-b border-[#F0F0F0] pb-2">
+                <div className="p-4 rounded-lg bg-surface border border-subtle space-y-2">
+                  <h2 className="text-xs font-extrabold uppercase tracking-wider text-ink border-b border-[#F0F0F0] pb-2">
                     Salvaguardas
                   </h2>
                   <div className="space-y-1">
@@ -637,7 +637,7 @@ export function Dnd5eSheetEditorPage() {
                       return (
                         <div
                           key={ab}
-                          className="flex items-center justify-between gap-2 py-1 px-2 rounded hover:bg-[#FAFAFA]"
+                          className="flex items-center justify-between gap-2 py-1 px-2 rounded hover:bg-canvas"
                         >
                           <button
                             type="button"
@@ -649,13 +649,13 @@ export function Dnd5eSheetEditorPage() {
                                 },
                               })
                             }
-                            className="flex-1 flex items-center gap-2 text-left text-xs font-semibold text-[#111111] cursor-pointer"
+                            className="flex-1 flex items-center gap-2 text-left text-xs font-semibold text-ink cursor-pointer"
                           >
                             <span
                               className={`w-3.5 h-3.5 rounded-sm border shrink-0 ${
                                 isProf
-                                  ? 'bg-[#E0007A] border-[#E0007A]'
-                                  : 'bg-[#FFFFFF] border-[#C4C4C4]'
+                                  ? 'bg-accent border-accent'
+                                  : 'bg-surface border-strong'
                               }`}
                             />
                             <span>{ABILITY_LABELS[ab].full}</span>
@@ -689,7 +689,7 @@ export function Dnd5eSheetEditorPage() {
                                 if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
                                 if (e.key === 'Escape') setEditingKey(null);
                               }}
-                              className="w-12 h-6 px-1.5 rounded border border-[#E0007A] text-right text-xs font-bold tabular-stat"
+                              className="w-12 h-6 px-1.5 rounded border border-accent text-right text-xs font-bold tabular-stat"
                             />
                           ) : (
                             <button
@@ -700,8 +700,8 @@ export function Dnd5eSheetEditorPage() {
                               }}
                               className={`w-12 h-6 px-1.5 rounded text-right text-xs font-bold tabular-stat cursor-text border ${
                                 isManual
-                                  ? 'bg-[#FDF5F9] border-dashed border-[#E0007A] text-[#E0007A]'
-                                  : 'bg-[#F5F5F5] border-transparent text-[#333333] hover:border-[#C4C4C4]'
+                                  ? 'bg-accent-soft border-dashed border-accent text-accent'
+                                  : 'bg-inset border-transparent text-ink-secondary hover:border-strong'
                               }`}
                             >
                               {formatModifier(bonus)}
@@ -714,12 +714,12 @@ export function Dnd5eSheetEditorPage() {
                 </div>
 
                 {/* 18 Perícias */}
-                <div className="p-4 rounded-lg bg-[#FFFFFF] border border-[#EAEAEA] space-y-2">
+                <div className="p-4 rounded-lg bg-surface border border-subtle space-y-2">
                   <div className="flex items-center justify-between border-b border-[#F0F0F0] pb-2">
-                    <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#111111]">
+                    <h2 className="text-xs font-extrabold uppercase tracking-wider text-ink">
                       Perícias (18)
                     </h2>
-                    <span className="text-[10px] text-[#767676]">Clique no número p/ editar</span>
+                    <span className="text-[10px] text-ink-muted">Clique no número p/ editar</span>
                   </div>
                   <div className="space-y-1">
                     {DND5E_SKILLS.map((sk) => {
@@ -734,7 +734,7 @@ export function Dnd5eSheetEditorPage() {
                       return (
                         <div
                           key={sk.id}
-                          className="flex items-center justify-between gap-2 py-1 px-2 rounded hover:bg-[#FAFAFA]"
+                          className="flex items-center justify-between gap-2 py-1 px-2 rounded hover:bg-canvas"
                         >
                           <button
                             type="button"
@@ -743,23 +743,23 @@ export function Dnd5eSheetEditorPage() {
                                 skills: { ...character.skills, [sk.id]: NEXT_PROF[lvl] },
                               })
                             }
-                            className="flex-1 min-w-0 flex items-center gap-2 text-left text-xs font-medium text-[#111111] cursor-pointer"
+                            className="flex-1 min-w-0 flex items-center gap-2 text-left text-xs font-medium text-ink cursor-pointer"
                           >
                             <span
                               className={`w-3.5 h-3.5 rounded-sm border shrink-0 flex items-center justify-center ${
                                 lvl === 'expertise'
                                   ? 'bg-[#2563EB] border-[#2563EB]'
                                   : lvl === 'proficient'
-                                    ? 'bg-[#E0007A] border-[#E0007A]'
-                                    : 'bg-[#FFFFFF] border-[#C4C4C4]'
+                                    ? 'bg-accent border-accent'
+                                    : 'bg-surface border-strong'
                               }`}
                             >
                               {lvl === 'expertise' && (
-                                <span className="w-1.5 h-1.5 rounded-xs bg-[#FFFFFF]" />
+                                <span className="w-1.5 h-1.5 rounded-xs bg-surface" />
                               )}
                             </span>
                             <span className="truncate">{sk.name}</span>
-                            <span className="text-[10px] font-mono text-[#767676] shrink-0">
+                            <span className="text-[10px] font-mono text-ink-muted shrink-0">
                               ({ABILITY_LABELS[sk.ability].short})
                             </span>
                           </button>
@@ -792,7 +792,7 @@ export function Dnd5eSheetEditorPage() {
                                 if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
                                 if (e.key === 'Escape') setEditingKey(null);
                               }}
-                              className="w-12 h-6 px-1.5 rounded border border-[#E0007A] text-right text-xs font-bold tabular-stat"
+                              className="w-12 h-6 px-1.5 rounded border border-accent text-right text-xs font-bold tabular-stat"
                             />
                           ) : (
                             <button
@@ -803,8 +803,8 @@ export function Dnd5eSheetEditorPage() {
                               }}
                               className={`w-12 h-6 px-1.5 rounded text-right text-xs font-bold tabular-stat cursor-text border ${
                                 isManual
-                                  ? 'bg-[#FDF5F9] border-dashed border-[#E0007A] text-[#E0007A]'
-                                  : 'bg-[#F5F5F5] border-transparent text-[#333333] hover:border-[#C4C4C4]'
+                                  ? 'bg-accent-soft border-dashed border-accent text-accent'
+                                  : 'bg-inset border-transparent text-ink-secondary hover:border-strong'
                               }`}
                             >
                               {formatModifier(bonus)}
@@ -820,14 +820,14 @@ export function Dnd5eSheetEditorPage() {
               {/* COLUNA CENTRAL: Combate + Ataques & Conjuração + Equipamento & Moedas */}
               <div className="space-y-4">
                 {/* Bloco de Combate */}
-                <div className="p-4 rounded-lg bg-[#FFFFFF] border border-[#EAEAEA] space-y-4">
-                  <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#111111] border-b border-[#F0F0F0] pb-2">
+                <div className="p-4 rounded-lg bg-surface border border-subtle space-y-4">
+                  <h2 className="text-xs font-extrabold uppercase tracking-wider text-ink border-b border-[#F0F0F0] pb-2">
                     Combate
                   </h2>
 
                   <div className="grid grid-cols-3 gap-3">
-                    <label className="p-3 rounded-md bg-[#FAFAFA] border border-[#EAEAEA] text-center space-y-1">
-                      <span className="text-[10px] font-bold uppercase text-[#767676] block">
+                    <label className="p-3 rounded-md bg-canvas border border-subtle text-center space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-ink-muted block">
                         Classe de Armadura
                       </span>
                       <input
@@ -836,12 +836,12 @@ export function Dnd5eSheetEditorPage() {
                         onChange={(e) =>
                           void patchChar({ armorClass: parseInt(e.target.value, 10) || 10 })
                         }
-                        className="w-full text-center text-xl font-extrabold text-[#111111] bg-transparent tabular-stat focus:outline-none"
+                        className="w-full text-center text-xl font-extrabold text-ink bg-transparent tabular-stat focus:outline-none"
                       />
                     </label>
 
-                    <label className="p-3 rounded-md bg-[#FAFAFA] border border-[#EAEAEA] text-center space-y-1">
-                      <span className="text-[10px] font-bold uppercase text-[#767676] block">
+                    <label className="p-3 rounded-md bg-canvas border border-subtle text-center space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-ink-muted block">
                         Iniciativa ({formatModifier(initiativeTotal)})
                       </span>
                       <input
@@ -851,27 +851,27 @@ export function Dnd5eSheetEditorPage() {
                           void patchChar({ initiativeBonus: parseInt(e.target.value, 10) || 0 })
                         }
                         title="Bônus extra de iniciativa além de DES"
-                        className="w-full text-center text-xl font-extrabold text-[#111111] bg-transparent tabular-stat focus:outline-none"
+                        className="w-full text-center text-xl font-extrabold text-ink bg-transparent tabular-stat focus:outline-none"
                       />
                     </label>
 
-                    <label className="p-3 rounded-md bg-[#FAFAFA] border border-[#EAEAEA] text-center space-y-1">
-                      <span className="text-[10px] font-bold uppercase text-[#767676] block">
+                    <label className="p-3 rounded-md bg-canvas border border-subtle text-center space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-ink-muted block">
                         Deslocamento
                       </span>
                       <input
                         type="text"
                         value={character.speed}
                         onChange={(e) => void patchChar({ speed: e.target.value })}
-                        className="w-full text-center text-sm font-extrabold text-[#111111] bg-transparent focus:outline-none"
+                        className="w-full text-center text-sm font-extrabold text-ink bg-transparent focus:outline-none"
                       />
                     </label>
                   </div>
 
                   {/* PV Máx / Atual / Temp */}
                   <div className="grid grid-cols-3 gap-3">
-                    <label className="p-3 rounded-md bg-[#FDF5F9] border border-[#EEDCE6] space-y-1">
-                      <span className="text-[10px] font-bold uppercase text-[#9B0059] block">
+                    <label className="p-3 rounded-md bg-accent-soft border border-accent-border space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-accent-text block">
                         PV Máximos
                       </span>
                       <input
@@ -881,11 +881,11 @@ export function Dnd5eSheetEditorPage() {
                         onChange={(e) =>
                           void patchChar({ hpMax: Math.max(1, parseInt(e.target.value, 10) || 1) })
                         }
-                        className="w-full text-lg font-extrabold text-[#111111] bg-transparent tabular-stat focus:outline-none"
+                        className="w-full text-lg font-extrabold text-ink bg-transparent tabular-stat focus:outline-none"
                       />
                     </label>
-                    <label className="p-3 rounded-md bg-[#FDF5F9] border border-[#E0007A] space-y-1">
-                      <span className="text-[10px] font-bold uppercase text-[#E0007A] inline-flex items-center gap-1">
+                    <label className="p-3 rounded-md bg-accent-soft border border-accent space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-accent inline-flex items-center gap-1">
                         <Heart className="w-3 h-3" /> PV Atuais
                       </span>
                       <input
@@ -897,11 +897,11 @@ export function Dnd5eSheetEditorPage() {
                             hpCurrent: Math.max(0, parseInt(e.target.value, 10) || 0),
                           })
                         }
-                        className="w-full text-lg font-extrabold text-[#E0007A] bg-transparent tabular-stat focus:outline-none"
+                        className="w-full text-lg font-extrabold text-accent bg-transparent tabular-stat focus:outline-none"
                       />
                     </label>
-                    <label className="p-3 rounded-md bg-[#FAFAFA] border border-[#EAEAEA] space-y-1">
-                      <span className="text-[10px] font-bold uppercase text-[#767676] block">
+                    <label className="p-3 rounded-md bg-canvas border border-subtle space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-ink-muted block">
                         PV Temporários
                       </span>
                       <input
@@ -911,27 +911,27 @@ export function Dnd5eSheetEditorPage() {
                         onChange={(e) =>
                           void patchChar({ hpTemp: Math.max(0, parseInt(e.target.value, 10) || 0) })
                         }
-                        className="w-full text-lg font-extrabold text-[#111111] bg-transparent tabular-stat focus:outline-none"
+                        className="w-full text-lg font-extrabold text-ink bg-transparent tabular-stat focus:outline-none"
                       />
                     </label>
                   </div>
 
                   {/* Dado de Vida + Salvaguardas contra Morte */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="p-3 rounded-md bg-[#FAFAFA] border border-[#EAEAEA] grid grid-cols-2 gap-2">
+                    <div className="p-3 rounded-md bg-canvas border border-subtle grid grid-cols-2 gap-2">
                       <label className="space-y-1">
-                        <span className="text-[10px] font-bold uppercase text-[#767676] block">
+                        <span className="text-[10px] font-bold uppercase text-ink-muted block">
                           Dado de Vida
                         </span>
                         <input
                           type="text"
                           value={character.hitDice}
                           onChange={(e) => void patchChar({ hitDice: e.target.value })}
-                          className="w-full h-8 px-2 rounded border border-[#C4C4C4] bg-[#FFFFFF] text-xs font-bold tabular-stat"
+                          className="w-full h-8 px-2 rounded border border-strong bg-surface text-xs font-bold tabular-stat"
                         />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-[10px] font-bold uppercase text-[#767676] block">
+                        <span className="text-[10px] font-bold uppercase text-ink-muted block">
                           Restantes
                         </span>
                         <input
@@ -943,13 +943,13 @@ export function Dnd5eSheetEditorPage() {
                               hitDiceRemaining: Math.max(0, parseInt(e.target.value, 10) || 0),
                             })
                           }
-                          className="w-full h-8 px-2 rounded border border-[#C4C4C4] bg-[#FFFFFF] text-xs font-bold tabular-stat"
+                          className="w-full h-8 px-2 rounded border border-strong bg-surface text-xs font-bold tabular-stat"
                         />
                       </label>
                     </div>
 
-                    <div className="p-3 rounded-md bg-[#FAFAFA] border border-[#EAEAEA] space-y-2">
-                      <span className="text-[10px] font-bold uppercase text-[#767676] block">
+                    <div className="p-3 rounded-md bg-canvas border border-subtle space-y-2">
+                      <span className="text-[10px] font-bold uppercase text-ink-muted block">
                         Salvaguardas contra Morte
                       </span>
                       <div className="flex items-center justify-between text-xs">
@@ -970,14 +970,14 @@ export function Dnd5eSheetEditorPage() {
                               className={`w-4 h-4 rounded-full border cursor-pointer ${
                                 i < character.deathSaves.successes
                                   ? 'bg-[#2E9E5B] border-[#2E9E5B]'
-                                  : 'bg-[#FFFFFF] border-[#C4C4C4]'
+                                  : 'bg-surface border-strong'
                               }`}
                             />
                           ))}
                         </div>
                       </div>
                       <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold text-[#D93025]">Falhas</span>
+                        <span className="font-semibold text-[var(--danger-text)]">Falhas</span>
                         <div className="flex gap-1.5">
                           {[0, 1, 2].map((i) => (
                             <button
@@ -993,8 +993,8 @@ export function Dnd5eSheetEditorPage() {
                               }
                               className={`w-4 h-4 rounded-full border cursor-pointer ${
                                 i < character.deathSaves.failures
-                                  ? 'bg-[#D93025] border-[#D93025]'
-                                  : 'bg-[#FFFFFF] border-[#C4C4C4]'
+                                  ? 'bg-crimson border-crimson'
+                                  : 'bg-surface border-strong'
                               }`}
                             />
                           ))}
@@ -1005,9 +1005,9 @@ export function Dnd5eSheetEditorPage() {
                 </div>
 
                 {/* Ataques & Conjuração */}
-                <div className="p-4 rounded-lg bg-[#FFFFFF] border border-[#EAEAEA] space-y-3">
+                <div className="p-4 rounded-lg bg-surface border border-subtle space-y-3">
                   <div className="flex items-center justify-between border-b border-[#F0F0F0] pb-2">
-                    <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#111111]">
+                    <h2 className="text-xs font-extrabold uppercase tracking-wider text-ink">
                       Ataques &amp; Conjuração
                     </h2>
                     <button
@@ -1026,7 +1026,7 @@ export function Dnd5eSheetEditorPage() {
                           ],
                         })
                       }
-                      className="text-xs font-bold text-[#E0007A] hover:text-[#C4006B] inline-flex items-center gap-1 cursor-pointer"
+                      className="text-xs font-bold text-accent hover:text-accent-hover inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" /> Adicionar
                     </button>
@@ -1049,7 +1049,7 @@ export function Dnd5eSheetEditorPage() {
                               ),
                             })
                           }
-                          className="h-8 px-2.5 rounded border border-[#C4C4C4] text-xs font-semibold"
+                          className="h-8 px-2.5 rounded border border-strong text-xs font-semibold"
                         />
                         <input
                           type="text"
@@ -1062,7 +1062,7 @@ export function Dnd5eSheetEditorPage() {
                               ),
                             })
                           }
-                          className="h-8 px-2 rounded border border-[#C4C4C4] text-xs font-bold text-center tabular-stat"
+                          className="h-8 px-2 rounded border border-strong text-xs font-bold text-center tabular-stat"
                         />
                         <input
                           type="text"
@@ -1078,7 +1078,7 @@ export function Dnd5eSheetEditorPage() {
                               ),
                             });
                           }}
-                          className="h-8 px-2.5 rounded border border-[#C4C4C4] text-xs"
+                          className="h-8 px-2.5 rounded border border-strong text-xs"
                         />
                         <button
                           type="button"
@@ -1088,7 +1088,7 @@ export function Dnd5eSheetEditorPage() {
                             })
                           }
                           aria-label="Remover ataque"
-                          className="h-8 w-8 rounded border border-[#EAEAEA] hover:border-[#D93025] text-[#767676] hover:text-[#D93025] flex items-center justify-center cursor-pointer"
+                          className="h-8 w-8 rounded border border-subtle hover:border-crimson text-ink-muted hover:text-[var(--danger-text)] flex items-center justify-center cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -1101,13 +1101,13 @@ export function Dnd5eSheetEditorPage() {
                     value={character.attacksNotes ?? ''}
                     onChange={(e) => void patchChar({ attacksNotes: e.target.value })}
                     placeholder="Notas rápidas de ataques, alcance, propriedades e conjuração..."
-                    className="w-full p-2.5 rounded-md border border-[#C4C4C4] text-xs text-[#111111] focus:outline-none focus:border-[#E0007A]"
+                    className="w-full p-2.5 rounded-md border border-strong text-xs text-ink focus:outline-none focus:border-accent"
                   />
                 </div>
 
                 {/* Equipamento e Moedas (PC, PP, PE, PO, PL) */}
-                <div className="p-4 rounded-lg bg-[#FFFFFF] border border-[#EAEAEA] space-y-3">
-                  <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#111111] border-b border-[#F0F0F0] pb-2">
+                <div className="p-4 rounded-lg bg-surface border border-subtle space-y-3">
+                  <h2 className="text-xs font-extrabold uppercase tracking-wider text-ink border-b border-[#F0F0F0] pb-2">
                     Equipamento e Moedas
                   </h2>
                   <div className="grid grid-cols-5 gap-2">
@@ -1122,9 +1122,9 @@ export function Dnd5eSheetEditorPage() {
                     ).map((coin) => (
                       <label
                         key={coin.k}
-                        className="p-2 rounded bg-[#FAFAFA] border border-[#EAEAEA] text-center space-y-1"
+                        className="p-2 rounded bg-canvas border border-subtle text-center space-y-1"
                       >
-                        <span className="text-[10px] font-extrabold text-[#9B0059] block">
+                        <span className="text-[10px] font-extrabold text-accent-text block">
                           {coin.label}
                         </span>
                         <input
@@ -1149,15 +1149,15 @@ export function Dnd5eSheetEditorPage() {
                     value={character.equipmentNotes ?? ''}
                     onChange={(e) => void patchChar({ equipmentNotes: e.target.value })}
                     placeholder="Liste armaduras, mochilas, poções, ferramentas e itens carregados..."
-                    className="w-full p-2.5 rounded-md border border-[#C4C4C4] text-xs text-[#111111] focus:outline-none focus:border-[#E0007A]"
+                    className="w-full p-2.5 rounded-md border border-strong text-xs text-ink focus:outline-none focus:border-accent"
                   />
                 </div>
               </div>
 
               {/* COLUNA DIREITA: Personalidade + Proficiências & Idiomas + Características & Talentos */}
               <div className="space-y-4">
-                <div className="p-4 rounded-lg bg-[#FFFFFF] border border-[#EAEAEA] space-y-3">
-                  <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#111111] border-b border-[#F0F0F0] pb-2">
+                <div className="p-4 rounded-lg bg-surface border border-subtle space-y-3">
+                  <h2 className="text-xs font-extrabold uppercase tracking-wider text-ink border-b border-[#F0F0F0] pb-2">
                     Personalidade
                   </h2>
                   {(
@@ -1169,19 +1169,19 @@ export function Dnd5eSheetEditorPage() {
                     ] as const
                   ).map((field) => (
                     <label key={field.key} className="block space-y-1">
-                      <span className="text-[11px] font-bold text-[#555555]">{field.label}</span>
+                      <span className="text-[11px] font-bold text-ink-secondary">{field.label}</span>
                       <textarea
                         rows={2}
                         value={character[field.key] ?? ''}
                         onChange={(e) => void patchChar({ [field.key]: e.target.value })}
-                        className="w-full p-2 rounded-md border border-[#C4C4C4] text-xs text-[#111111] focus:outline-none focus:border-[#E0007A]"
+                        className="w-full p-2 rounded-md border border-strong text-xs text-ink focus:outline-none focus:border-accent"
                       />
                     </label>
                   ))}
                 </div>
 
-                <div className="p-4 rounded-lg bg-[#FFFFFF] border border-[#EAEAEA] space-y-2">
-                  <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#111111] border-b border-[#F0F0F0] pb-2">
+                <div className="p-4 rounded-lg bg-surface border border-subtle space-y-2">
+                  <h2 className="text-xs font-extrabold uppercase tracking-wider text-ink border-b border-[#F0F0F0] pb-2">
                     Outras Proficiências &amp; Idiomas
                   </h2>
                   <textarea
@@ -1189,13 +1189,13 @@ export function Dnd5eSheetEditorPage() {
                     value={character.proficienciesAndLanguages}
                     onChange={(e) => void patchChar({ proficienciesAndLanguages: e.target.value })}
                     placeholder="Armas, armaduras, ferramentas e idiomas..."
-                    className="w-full p-2.5 rounded-md border border-[#C4C4C4] text-xs text-[#111111] focus:outline-none focus:border-[#E0007A]"
+                    className="w-full p-2.5 rounded-md border border-strong text-xs text-ink focus:outline-none focus:border-accent"
                   />
                 </div>
 
-                <div className="p-4 rounded-lg bg-[#FFFFFF] border border-[#EAEAEA] space-y-2">
+                <div className="p-4 rounded-lg bg-surface border border-subtle space-y-2">
                   <div className="flex items-center justify-between border-b border-[#F0F0F0] pb-2">
-                    <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#111111]">
+                    <h2 className="text-xs font-extrabold uppercase tracking-wider text-ink">
                       Características &amp; Talentos
                     </h2>
                     <button
@@ -1213,7 +1213,7 @@ export function Dnd5eSheetEditorPage() {
                           ],
                         })
                       }
-                      className="text-xs font-bold text-[#E0007A] inline-flex items-center gap-1 cursor-pointer"
+                      className="text-xs font-bold text-accent inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" /> Novo
                     </button>
@@ -1222,7 +1222,7 @@ export function Dnd5eSheetEditorPage() {
                     {character.traits.map((tr) => (
                       <div
                         key={tr.id}
-                        className="p-2.5 rounded-md bg-[#FAFAFA] border border-[#EAEAEA] space-y-1.5"
+                        className="p-2.5 rounded-md bg-canvas border border-subtle space-y-1.5"
                       >
                         <div className="flex items-center gap-1.5">
                           <input
@@ -1235,7 +1235,7 @@ export function Dnd5eSheetEditorPage() {
                                 ),
                               })
                             }
-                            className="flex-1 h-7 px-2 rounded border border-[#C4C4C4] bg-[#FFFFFF] text-xs font-bold"
+                            className="flex-1 h-7 px-2 rounded border border-strong bg-surface text-xs font-bold"
                           />
                           <button
                             type="button"
@@ -1244,7 +1244,7 @@ export function Dnd5eSheetEditorPage() {
                                 traits: character.traits.filter((x) => x.id !== tr.id),
                               })
                             }
-                            className="p-1 text-[#767676] hover:text-[#D93025] cursor-pointer"
+                            className="p-1 text-ink-muted hover:text-[var(--danger-text)] cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1260,7 +1260,7 @@ export function Dnd5eSheetEditorPage() {
                             })
                           }
                           placeholder="Descrição da habilidade ou talento..."
-                          className="w-full p-2 rounded border border-[#C4C4C4] bg-[#FFFFFF] text-xs"
+                          className="w-full p-2 rounded border border-strong bg-surface text-xs"
                         />
                       </div>
                     ))}
@@ -1275,7 +1275,7 @@ export function Dnd5eSheetEditorPage() {
         {tab === 'historia' && (
           <div className="space-y-6">
             {/* Dados Físicos */}
-            <section className="p-5 rounded-lg bg-[#FFFFFF] border border-[#EAEAEA] grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            <section className="p-5 rounded-lg bg-surface border border-subtle grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
               {(
                 [
                   { k: 'age', label: 'Idade', ph: '25 anos' },
@@ -1287,7 +1287,7 @@ export function Dnd5eSheetEditorPage() {
                 ] as const
               ).map((f) => (
                 <label key={f.k} className="space-y-1">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#767676]">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
                     {f.label}
                   </span>
                   <input
@@ -1295,7 +1295,7 @@ export function Dnd5eSheetEditorPage() {
                     value={character[f.k] ?? ''}
                     placeholder={f.ph}
                     onChange={(e) => void patchChar({ [f.k]: e.target.value })}
-                    className="w-full h-9 px-3 rounded-md border border-[#C4C4C4] text-sm text-[#111111] focus:outline-none focus:border-[#E0007A]"
+                    className="w-full h-9 px-3 rounded-md border border-strong text-sm text-ink focus:outline-none focus:border-accent"
                   />
                 </label>
               ))}
@@ -1304,15 +1304,15 @@ export function Dnd5eSheetEditorPage() {
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
               {/* Esquerda: Retrato & Aparência + História */}
               <div className="space-y-5">
-                <div className="p-5 rounded-lg bg-[#FFFFFF] border border-[#EAEAEA] space-y-3">
+                <div className="p-5 rounded-lg bg-surface border border-subtle space-y-3">
                   <div className="flex items-center justify-between border-b border-[#F0F0F0] pb-2">
-                    <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#111111]">
+                    <h2 className="text-xs font-extrabold uppercase tracking-wider text-ink">
                       Aparência do Personagem
                     </h2>
                     <button
                       type="button"
                       onClick={() => portraitInputRef.current?.click()}
-                      className="text-xs font-bold text-[#E0007A] hover:text-[#C4006B] inline-flex items-center gap-1 cursor-pointer"
+                      className="text-xs font-bold text-accent hover:text-accent-hover inline-flex items-center gap-1 cursor-pointer"
                     >
                       <ImagePlus className="w-3.5 h-3.5" /> Subir Retrato
                     </button>
@@ -1333,15 +1333,15 @@ export function Dnd5eSheetEditorPage() {
                     <img
                       src={portraitSrc}
                       alt={`Retrato de ${character.name}`}
-                      className="w-full max-h-72 object-contain rounded-md bg-[#FAFAFA] border border-[#EAEAEA]"
+                      className="w-full max-h-72 object-contain rounded-md bg-canvas border border-subtle"
                     />
                   ) : (
                     <button
                       type="button"
                       onClick={() => portraitInputRef.current?.click()}
-                      className="w-full h-40 rounded-md border border-dashed border-[#C4C4C4] bg-[#FAFAFA] hover:border-[#E0007A] flex flex-col items-center justify-center gap-1.5 text-xs text-[#767676] cursor-pointer"
+                      className="w-full h-40 rounded-md border border-dashed border-strong bg-canvas hover:border-accent flex flex-col items-center justify-center gap-1.5 text-xs text-ink-muted cursor-pointer"
                     >
-                      <ImagePlus className="w-5 h-5 text-[#E0007A]" />
+                      <ImagePlus className="w-5 h-5 text-accent" />
                       <span>Clique para enviar imagem do retrato (PNG, JPG ou WebP)</span>
                     </button>
                   )}
@@ -1351,12 +1351,12 @@ export function Dnd5eSheetEditorPage() {
                     value={character.appearanceDescription ?? ''}
                     onChange={(e) => void patchChar({ appearanceDescription: e.target.value })}
                     placeholder="Cicatrizes, vestimentas, postura, símbolos visíveis..."
-                    className="w-full p-3 rounded-md border border-[#C4C4C4] text-sm text-[#111111] focus:outline-none focus:border-[#E0007A]"
+                    className="w-full p-3 rounded-md border border-strong text-sm text-ink focus:outline-none focus:border-accent"
                   />
                 </div>
 
-                <div className="p-5 rounded-lg bg-[#FFFFFF] border border-[#EAEAEA] space-y-2">
-                  <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#111111] border-b border-[#F0F0F0] pb-2">
+                <div className="p-5 rounded-lg bg-surface border border-subtle space-y-2">
+                  <h2 className="text-xs font-extrabold uppercase tracking-wider text-ink border-b border-[#F0F0F0] pb-2">
                     História do Personagem
                   </h2>
                   <textarea
@@ -1364,22 +1364,22 @@ export function Dnd5eSheetEditorPage() {
                     value={character.backstory ?? ''}
                     onChange={(e) => void patchChar({ backstory: e.target.value })}
                     placeholder="Escreva a origem, motivações e eventos marcantes do personagem..."
-                    className="w-full p-3 rounded-md border border-[#C4C4C4] text-sm text-[#111111] leading-relaxed focus:outline-none focus:border-[#E0007A]"
+                    className="w-full p-3 rounded-md border border-strong text-sm text-ink leading-relaxed focus:outline-none focus:border-accent"
                   />
                 </div>
               </div>
 
               {/* Direita: Aliados & Organizações + Características Adicionais + Tesouros */}
               <div className="space-y-5">
-                <div className="p-5 rounded-lg bg-[#FFFFFF] border border-[#EAEAEA] space-y-3">
+                <div className="p-5 rounded-lg bg-surface border border-subtle space-y-3">
                   <div className="flex items-center justify-between border-b border-[#F0F0F0] pb-2">
-                    <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#111111]">
+                    <h2 className="text-xs font-extrabold uppercase tracking-wider text-ink">
                       Aliados &amp; Organizações
                     </h2>
                     <button
                       type="button"
                       onClick={() => symbolInputRef.current?.click()}
-                      className="text-xs font-bold text-[#E0007A] inline-flex items-center gap-1 cursor-pointer"
+                      className="text-xs font-bold text-accent inline-flex items-center gap-1 cursor-pointer"
                     >
                       <ImagePlus className="w-3.5 h-3.5" /> Subir Símbolo
                     </button>
@@ -1399,7 +1399,7 @@ export function Dnd5eSheetEditorPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-[1fr_140px] gap-3 items-start">
                     <div className="space-y-2">
                       <label className="block space-y-1">
-                        <span className="text-[11px] font-bold text-[#767676]">
+                        <span className="text-[11px] font-bold text-ink-muted">
                           Nome da Organização
                         </span>
                         <input
@@ -1407,7 +1407,7 @@ export function Dnd5eSheetEditorPage() {
                           value={character.organizationName ?? ''}
                           onChange={(e) => void patchChar({ organizationName: e.target.value })}
                           placeholder="Ex: Ordem da Manopla, Harpistas..."
-                          className="w-full h-9 px-3 rounded-md border border-[#C4C4C4] text-sm"
+                          className="w-full h-9 px-3 rounded-md border border-strong text-sm"
                         />
                       </label>
                       <textarea
@@ -1415,18 +1415,18 @@ export function Dnd5eSheetEditorPage() {
                         value={character.alliesAndOrganizations ?? ''}
                         onChange={(e) => void patchChar({ alliesAndOrganizations: e.target.value })}
                         placeholder="Contatos, mentores, facções aliadas e juramentos..."
-                        className="w-full p-2.5 rounded-md border border-[#C4C4C4] text-sm"
+                        className="w-full p-2.5 rounded-md border border-strong text-sm"
                       />
                     </div>
 
                     <div className="space-y-1">
-                      <span className="text-[11px] font-bold text-[#767676] block text-center">
+                      <span className="text-[11px] font-bold text-ink-muted block text-center">
                         Símbolo
                       </span>
                       <button
                         type="button"
                         onClick={() => symbolInputRef.current?.click()}
-                        className="w-full h-36 rounded-md border border-dashed border-[#C4C4C4] bg-[#FAFAFA] hover:border-[#E0007A] flex items-center justify-center overflow-hidden cursor-pointer"
+                        className="w-full h-36 rounded-md border border-dashed border-strong bg-canvas hover:border-accent flex items-center justify-center overflow-hidden cursor-pointer"
                       >
                         {symbolSrc ? (
                           <img
@@ -1435,7 +1435,7 @@ export function Dnd5eSheetEditorPage() {
                             className="w-full h-full object-contain p-1"
                           />
                         ) : (
-                          <span className="text-[11px] text-[#767676] text-center px-2">
+                          <span className="text-[11px] text-ink-muted text-center px-2">
                             Enviar brasão / símbolo
                           </span>
                         )}
@@ -1444,8 +1444,8 @@ export function Dnd5eSheetEditorPage() {
                   </div>
                 </div>
 
-                <div className="p-5 rounded-lg bg-[#FFFFFF] border border-[#EAEAEA] space-y-2">
-                  <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#111111] border-b border-[#F0F0F0] pb-2">
+                <div className="p-5 rounded-lg bg-surface border border-subtle space-y-2">
+                  <h2 className="text-xs font-extrabold uppercase tracking-wider text-ink border-b border-[#F0F0F0] pb-2">
                     Características e Talentos Adicionais
                   </h2>
                   <textarea
@@ -1453,12 +1453,12 @@ export function Dnd5eSheetEditorPage() {
                     value={character.additionalTraits ?? ''}
                     onChange={(e) => void patchChar({ additionalTraits: e.target.value })}
                     placeholder="Talentos extras, bênçãos, maldições ou habilidades raciais..."
-                    className="w-full p-3 rounded-md border border-[#C4C4C4] text-sm"
+                    className="w-full p-3 rounded-md border border-strong text-sm"
                   />
                 </div>
 
-                <div className="p-5 rounded-lg bg-[#FFFFFF] border border-[#EAEAEA] space-y-2">
-                  <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#111111] border-b border-[#F0F0F0] pb-2">
+                <div className="p-5 rounded-lg bg-surface border border-subtle space-y-2">
+                  <h2 className="text-xs font-extrabold uppercase tracking-wider text-ink border-b border-[#F0F0F0] pb-2">
                     Tesouros
                   </h2>
                   <textarea
@@ -1466,7 +1466,7 @@ export function Dnd5eSheetEditorPage() {
                     value={character.treasure ?? ''}
                     onChange={(e) => void patchChar({ treasure: e.target.value })}
                     placeholder="Gemas, relíquias, itens mágicos guardados, cartas de crédito..."
-                    className="w-full p-3 rounded-md border border-[#C4C4C4] text-sm"
+                    className="w-full p-3 rounded-md border border-strong text-sm"
                   />
                 </div>
               </div>
@@ -1478,21 +1478,21 @@ export function Dnd5eSheetEditorPage() {
         {tab === 'magias' && (
           <div className="space-y-6">
             {/* Cabeçalho de Conjuração */}
-            <section className="p-5 rounded-lg bg-[#FFFFFF] border border-[#EAEAEA] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <section className="p-5 rounded-lg bg-surface border border-subtle grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <label className="space-y-1">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#767676]">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
                   Classe Conjuradora
                 </span>
                 <input
                   type="text"
                   value={character.spellcastingClass ?? character.className}
                   onChange={(e) => void patchChar({ spellcastingClass: e.target.value })}
-                  className="w-full h-9 px-3 rounded-md border border-[#C4C4C4] text-sm font-bold"
+                  className="w-full h-9 px-3 rounded-md border border-strong text-sm font-bold"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#767676]">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
                   Atributo de Conjuração
                 </span>
                 <select
@@ -1500,7 +1500,7 @@ export function Dnd5eSheetEditorPage() {
                   onChange={(e) =>
                     void patchChar({ spellcastingAbility: e.target.value as AbilityKey })
                   }
-                  className="w-full h-9 px-3 rounded-md border border-[#C4C4C4] bg-[#FFFFFF] text-sm font-bold"
+                  className="w-full h-9 px-3 rounded-md border border-strong bg-surface text-sm font-bold"
                 >
                   {ABILITY_ORDER.map((ab) => (
                     <option key={ab} value={ab}>
@@ -1511,7 +1511,7 @@ export function Dnd5eSheetEditorPage() {
               </label>
 
               <label className="space-y-1">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#767676]">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
                   CD para Evitar Magias (Auto: {autoSpellSaveDc})
                 </span>
                 <input
@@ -1522,12 +1522,12 @@ export function Dnd5eSheetEditorPage() {
                     if (!v) void patchChar({ customSpellSaveDc: null });
                     else void patchChar({ customSpellSaveDc: parseInt(v, 10) || autoSpellSaveDc });
                   }}
-                  className="w-full h-9 px-3 rounded-md border border-[#C4C4C4] text-sm font-extrabold tabular-stat"
+                  className="w-full h-9 px-3 rounded-md border border-strong text-sm font-extrabold tabular-stat"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#767676]">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
                   Mod. Ataque Mágico (Auto: {formatModifier(autoSpellAttack)})
                 </span>
                 <input
@@ -1541,15 +1541,15 @@ export function Dnd5eSheetEditorPage() {
                         customSpellAttackBonus: parseInt(v, 10) || autoSpellAttack,
                       });
                   }}
-                  className="w-full h-9 px-3 rounded-md border border-[#C4C4C4] text-sm font-extrabold tabular-stat"
+                  className="w-full h-9 px-3 rounded-md border border-strong text-sm font-extrabold tabular-stat"
                 />
               </label>
             </section>
 
             {/* Truques (Nível 0) */}
-            <section className="p-5 rounded-lg bg-[#FFFFFF] border border-[#EAEAEA] space-y-3">
+            <section className="p-5 rounded-lg bg-surface border border-subtle space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F0F0F0] pb-2">
-                <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#9B0059] inline-flex items-center gap-1.5">
+                <h2 className="text-xs font-extrabold uppercase tracking-wider text-accent-text inline-flex items-center gap-1.5">
                   <BookOpen className="w-4 h-4" /> Truques (Nível 0)
                 </h2>
                 <form
@@ -1577,11 +1577,11 @@ export function Dnd5eSheetEditorPage() {
                     value={newCantrip}
                     onChange={(e) => setNewCantrip(e.target.value)}
                     placeholder="Adicionar truque..."
-                    className="h-8 px-2.5 rounded border border-[#C4C4C4] text-xs"
+                    className="h-8 px-2.5 rounded border border-strong text-xs"
                   />
                   <button
                     type="submit"
-                    className="h-8 px-3 rounded bg-[#E0007A] hover:bg-[#C4006B] text-[#FFFFFF] text-xs font-bold cursor-pointer"
+                    className="h-8 px-3 rounded bg-accent hover:bg-accent-hover text-accent-contrast text-xs font-bold cursor-pointer"
                   >
                     + Add
                   </button>
@@ -1594,7 +1594,7 @@ export function Dnd5eSheetEditorPage() {
                   .map((sp) => (
                     <div
                       key={sp.id}
-                      className="flex items-center justify-between px-3 py-2 rounded-md bg-[#FAFAFA] border border-[#EAEAEA] text-xs font-semibold"
+                      className="flex items-center justify-between px-3 py-2 rounded-md bg-canvas border border-subtle text-xs font-semibold"
                     >
                       <span className="truncate">{sp.name}</span>
                       <button
@@ -1604,7 +1604,7 @@ export function Dnd5eSheetEditorPage() {
                             spells: character.spells.filter((x) => x.id !== sp.id),
                           })
                         }
-                        className="text-[#767676] hover:text-[#D93025] cursor-pointer"
+                        className="text-ink-muted hover:text-[var(--danger-text)] cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -1638,15 +1638,15 @@ export function Dnd5eSheetEditorPage() {
                 return (
                   <div
                     key={lvl}
-                    className="p-4 rounded-lg bg-[#FFFFFF] border border-[#EAEAEA] space-y-3 flex flex-col"
+                    className="p-4 rounded-lg bg-surface border border-subtle space-y-3 flex flex-col"
                   >
                     <div className="flex items-center justify-between border-b border-[#F0F0F0] pb-2">
-                      <span className="text-xs font-extrabold uppercase tracking-wider text-[#111111]">
+                      <span className="text-xs font-extrabold uppercase tracking-wider text-ink">
                         {lvl}º Círculo
                       </span>
                       <div className="flex items-center gap-2 text-[11px] tabular-stat">
                         <label className="inline-flex items-center gap-1">
-                          <span className="text-[#767676]">Total:</span>
+                          <span className="text-ink-muted">Total:</span>
                           <input
                             type="number"
                             min={0}
@@ -1655,7 +1655,7 @@ export function Dnd5eSheetEditorPage() {
                             onChange={(e) =>
                               updateSlotPool(parseInt(e.target.value, 10) || 0, pool.used)
                             }
-                            className="w-10 h-6 rounded border border-[#C4C4C4] text-center font-bold"
+                            className="w-10 h-6 rounded border border-strong text-center font-bold"
                           />
                         </label>
                       </div>
@@ -1664,7 +1664,7 @@ export function Dnd5eSheetEditorPage() {
                     {/* Caixas marcáveis de Espaços Utilizados */}
                     {pool.max > 0 && (
                       <div className="flex items-center justify-between gap-2 text-[11px]">
-                        <span className="text-[#767676] font-semibold">
+                        <span className="text-ink-muted font-semibold">
                           Gastos ({pool.used}/{pool.max})
                         </span>
                         <div className="flex flex-wrap gap-1">
@@ -1680,8 +1680,8 @@ export function Dnd5eSheetEditorPage() {
                                 aria-label={`Espaço ${idx + 1} do ${lvl}º círculo`}
                                 className={`w-4 h-4 rounded-sm border cursor-pointer ${
                                   spent
-                                    ? 'bg-[#E0007A] border-[#E0007A]'
-                                    : 'bg-[#FFFFFF] border-[#C4C4C4]'
+                                    ? 'bg-accent border-accent'
+                                    : 'bg-surface border-strong'
                                 }`}
                               />
                             );
@@ -1695,7 +1695,7 @@ export function Dnd5eSheetEditorPage() {
                       {levelSpells.map((sp) => (
                         <div
                           key={sp.id}
-                          className="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-[#FAFAFA] border border-[#F0F0F0] text-xs"
+                          className="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-canvas border border-[#F0F0F0] text-xs"
                         >
                           <label className="flex items-center gap-2 min-w-0 cursor-pointer flex-1">
                             <input
@@ -1708,11 +1708,11 @@ export function Dnd5eSheetEditorPage() {
                                   ),
                                 })
                               }
-                              className="accent-[#E0007A] shrink-0"
+                              className="accent-accent shrink-0"
                             />
                             <span
                               className={`truncate ${
-                                sp.prepared ? 'font-bold text-[#111111]' : 'text-[#555555]'
+                                sp.prepared ? 'font-bold text-ink' : 'text-ink-secondary'
                               }`}
                             >
                               {sp.name}
@@ -1725,7 +1725,7 @@ export function Dnd5eSheetEditorPage() {
                                 spells: character.spells.filter((x) => x.id !== sp.id),
                               })
                             }
-                            className="text-[#767676] hover:text-[#D93025] cursor-pointer shrink-0"
+                            className="text-ink-muted hover:text-[var(--danger-text)] cursor-pointer shrink-0"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1761,11 +1761,11 @@ export function Dnd5eSheetEditorPage() {
                           setNewSpellByLevel((prev) => ({ ...prev, [lvl]: e.target.value }))
                         }
                         placeholder={`Nova magia de ${lvl}º círculo...`}
-                        className="flex-1 min-w-0 h-8 px-2.5 rounded border border-[#C4C4C4] text-xs"
+                        className="flex-1 min-w-0 h-8 px-2.5 rounded border border-strong text-xs"
                       />
                       <button
                         type="submit"
-                        className="h-8 px-2.5 rounded bg-[#FDF5F9] hover:bg-[#E0007A] border border-[#EEDCE6] text-[#9B0059] hover:text-[#FFFFFF] text-xs font-bold cursor-pointer transition-colors"
+                        className="h-8 px-2.5 rounded bg-accent-soft hover:bg-accent border border-accent-border text-accent-text hover:text-accent-contrast text-xs font-bold cursor-pointer transition-colors"
                       >
                         <Plus className="w-3.5 h-3.5" />
                       </button>
@@ -1780,12 +1780,12 @@ export function Dnd5eSheetEditorPage() {
         {/* ================= ABA 4 — PDF ANEXADO ================= */}
         {tab === 'pdf' && (
           <div className="space-y-4">
-            <div className="p-4 rounded-lg bg-[#FFFFFF] border border-[#EAEAEA] flex flex-wrap items-center justify-between gap-3">
+            <div className="p-4 rounded-lg bg-surface border border-subtle flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-sm font-extrabold text-[#111111]">
+                <h2 className="text-sm font-extrabold text-ink">
                   Importar Ficha em PDF com Extração Automática (AcroForm)
                 </h2>
-                <p className="text-xs text-[#767676]">
+                <p className="text-xs text-ink-muted">
                   Envie uma ficha D&amp;D 5e preenchível para pré-preencher a ficha digital e
                   visualizar/editar o PDF diretamente abaixo.
                 </p>
@@ -1793,7 +1793,7 @@ export function Dnd5eSheetEditorPage() {
               <button
                 type="button"
                 onClick={() => pdfImportRef.current?.click()}
-                className="h-9 px-4 rounded-md bg-[#E0007A] hover:bg-[#C4006B] text-[#FFFFFF] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                className="h-9 px-4 rounded-md bg-accent hover:bg-accent-hover text-accent-contrast text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <FileUp className="w-4 h-4" />
                 <span>Subir / Extrair PDF</span>
@@ -1820,7 +1820,7 @@ export function Dnd5eSheetEditorPage() {
 
       {/* Toast */}
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-lg bg-[#111111] text-[#FFFFFF] text-xs font-semibold shadow-lg">
+        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-lg bg-ink text-canvas text-xs font-semibold shadow-lg">
           {toast}
         </div>
       )}

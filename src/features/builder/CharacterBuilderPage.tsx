@@ -1,4 +1,4 @@
-import { generateUUID } from '../../utils/uuid';
+﻿import { generateUUID } from '../../utils/uuid';
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -313,7 +313,7 @@ export function CharacterBuilderPage() {
   return (
     <div className="min-h-dvh flex flex-col bg-[#0A0A0B] text-[#F2F2F2]">
       {/* Header Branco Compacto Recolhível — fiel à referência */}
-      <div className="relative bg-[#FFFFFF] text-[#111111] border-b border-[#EAEAEA] shrink-0">
+      <div className="relative bg-surface text-ink border-b border-subtle shrink-0">
         {topHeaderOpen && (
           <>
             <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-12 flex items-center justify-between border-b border-[#F0F0F0]">
@@ -321,45 +321,45 @@ export function CharacterBuilderPage() {
               <button
                 type="button"
                 onClick={() => navigate('/?view=personagens')}
-                className="text-[18px] font-extrabold tracking-tight text-[#111111] cursor-pointer"
+                className="text-[18px] font-extrabold tracking-tight text-ink cursor-pointer"
               >
-                MesaViva<span className="font-normal text-[#767676]">Personagens</span>
+                ProjetoRPG<span className="font-normal text-ink-muted">Personagens</span>
               </button>
-              <div className="flex items-center gap-3 text-[#555555]">
+              <div className="flex items-center gap-3 text-ink-secondary">
                 <button
                   type="button"
                   onClick={() => window.print()}
                   title="Imprimir"
-                  className="p-1 hover:text-[#111111] cursor-pointer"
+                  className="p-1 hover:text-ink cursor-pointer"
                 >
                   <Printer className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
                   title="Dicas de criação"
-                  className="p-1 hover:text-[#111111] cursor-pointer"
+                  className="p-1 hover:text-ink cursor-pointer"
                 >
                   <Lightbulb className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
                   title="Notas rápidas"
-                  className="hidden sm:inline-flex p-1 hover:text-[#111111] cursor-pointer"
+                  className="hidden sm:inline-flex p-1 hover:text-ink cursor-pointer"
                 >
                   <MessageSquare className="w-4 h-4" />
                 </button>
-                <span className="hidden md:inline-flex items-center gap-1 text-xs font-semibold text-[#333333]">
+                <span className="hidden md:inline-flex items-center gap-1 text-xs font-semibold text-ink-secondary">
                   Mesa Local
                 </span>
               </div>
             </div>
 
             {/* Sub-barra com Avatar Central Sobreposto */}
-            <div className="max-w-[1100px] mx-auto px-4 h-12 flex items-center justify-center gap-4 sm:gap-8 text-xs font-semibold text-[#333333]">
+            <div className="max-w-[1100px] mx-auto px-4 h-12 flex items-center justify-center gap-4 sm:gap-8 text-xs font-semibold text-ink-secondary">
               <button
                 type="button"
                 onClick={() => setDiceOpen(true)}
-                className="inline-flex items-center gap-1.5 hover:text-[#E0007A] cursor-pointer"
+                className="inline-flex items-center gap-1.5 hover:text-accent cursor-pointer"
               >
                 <Wrench className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Ferramentas</span>
@@ -368,7 +368,7 @@ export function CharacterBuilderPage() {
               <button
                 type="button"
                 onClick={() => setStep(5)}
-                className="inline-flex items-center gap-1.5 hover:text-[#E0007A] cursor-pointer"
+                className="inline-flex items-center gap-1.5 hover:text-accent cursor-pointer"
               >
                 <ScrollText className="w-3.5 h-3.5" />
                 <span className="hidden md:inline">Biografia e informações</span>
@@ -382,7 +382,7 @@ export function CharacterBuilderPage() {
                 className="relative -mt-3 flex flex-col items-center group cursor-pointer"
                 title="Enviar avatar do personagem"
               >
-                <span className="w-11 h-11 rounded-full bg-[#1C1C1F] border-2 border-[#FFFFFF] shadow-sm overflow-hidden flex items-center justify-center text-[#FFFFFF]">
+                <span className="w-11 h-11 rounded-full bg-[#1C1C1F] border-2 border-[#FFFFFF] shadow-sm overflow-hidden flex items-center justify-center text-accent-contrast">
                   {avatarPreviewUrl ? (
                     <img
                       src={avatarPreviewUrl}
@@ -393,7 +393,7 @@ export function CharacterBuilderPage() {
                     <User className="w-5 h-5 text-[#A69D8F]" />
                   )}
                 </span>
-                <span className="text-[10px] font-bold text-[#111111] group-hover:text-[#E0007A] inline-flex items-center gap-0.5 mt-0.5">
+                <span className="text-[10px] font-bold text-ink group-hover:text-accent inline-flex items-center gap-0.5 mt-0.5">
                   <Camera className="w-2.5 h-2.5" /> Editar Avatar
                 </span>
               </button>
@@ -408,7 +408,7 @@ export function CharacterBuilderPage() {
               <button
                 type="button"
                 onClick={() => setDiceOpen(true)}
-                className="inline-flex items-center gap-1.5 hover:text-[#E0007A] cursor-pointer"
+                className="inline-flex items-center gap-1.5 hover:text-accent cursor-pointer"
               >
                 <Dices className="w-3.5 h-3.5" />
                 <span className="hidden md:inline">Registro de rolagem</span>
@@ -418,7 +418,7 @@ export function CharacterBuilderPage() {
               <button
                 type="button"
                 onClick={() => navigate('/mestre')}
-                className="inline-flex items-center gap-1.5 hover:text-[#E0007A] cursor-pointer"
+                className="inline-flex items-center gap-1.5 hover:text-accent cursor-pointer"
               >
                 <BookOpen className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Compêndio</span>
@@ -432,7 +432,7 @@ export function CharacterBuilderPage() {
           type="button"
           onClick={() => setTopHeaderOpen((v) => !v)}
           aria-label={topHeaderOpen ? 'Recolher cabeçalho' : 'Expandir cabeçalho'}
-          className="absolute -bottom-3 left-3 z-20 w-6 h-6 rounded-full bg-[#FFFFFF] border border-[#C4C4C4] text-[#111111] flex items-center justify-center cursor-pointer hover:border-[#E0007A]"
+          className="absolute -bottom-3 left-3 z-20 w-6 h-6 rounded-full bg-surface border border-strong text-ink flex items-center justify-center cursor-pointer hover:border-accent"
         >
           {topHeaderOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
         </button>
@@ -442,7 +442,7 @@ export function CharacterBuilderPage() {
       <div className="border-b border-[#5C1A1B] bg-[#0A0A0B] shrink-0">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-8 h-12 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
-            <h1 className="text-[18px] font-bold text-[#FFFFFF]">{currentStepMeta.label}</h1>
+            <h1 className="text-[18px] font-bold text-accent-contrast">{currentStepMeta.label}</h1>
             {stepCompleted[step] ? (
               <span
                 className="w-5 h-5 rounded-full border border-[#2E9E5B] text-[#2E9E5B] flex items-center justify-center"
@@ -465,7 +465,7 @@ export function CharacterBuilderPage() {
               type="button"
               disabled={saving}
               onClick={() => void handleFinishAndReview()}
-              className="inline-flex items-center gap-1.5 hover:text-[#FFFFFF] cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1.5 hover:text-accent-contrast cursor-pointer transition-colors"
             >
               <span className="hidden sm:inline">Revisar Personagem</span>
               <span className="sm:hidden">Revisar</span>
@@ -475,7 +475,7 @@ export function CharacterBuilderPage() {
             <button
               type="button"
               onClick={() => navigate('/mestre')}
-              className="hidden sm:inline-flex items-center gap-1.5 hover:text-[#FFFFFF] cursor-pointer transition-colors"
+              className="hidden sm:inline-flex items-center gap-1.5 hover:text-accent-contrast cursor-pointer transition-colors"
             >
               <span>Compêndio</span>
               <BookOpen className="w-3.5 h-3.5" />
@@ -484,7 +484,7 @@ export function CharacterBuilderPage() {
             <button
               type="button"
               onClick={() => navigate('/?view=personagens')}
-              className="inline-flex items-center gap-1 hover:text-[#FFFFFF] cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1 hover:text-accent-contrast cursor-pointer transition-colors"
             >
               <span>Sair</span>
               <X className="w-4 h-4 stroke-[2.5]" />
@@ -525,7 +525,7 @@ export function CharacterBuilderPage() {
                       }}
                       className={`relative aspect-[3/4] rounded-md overflow-hidden border text-left flex flex-col justify-between transition-colors duration-150 cursor-pointer bg-[#1C1C1F] ${
                         selected
-                          ? 'border-[#E0007A] ring-2 ring-[#E0007A]/60'
+                          ? 'border-accent ring-2 ring-accent/60'
                           : 'border-[#2A2A2D] hover:border-[#8A2B2E]'
                       }`}
                     >
@@ -536,7 +536,7 @@ export function CharacterBuilderPage() {
                         </span>
                         {cls.badge && (
                           <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold text-[#FFFFFF] ${
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold text-accent-contrast ${
                               cls.badge === 'Personalizado' ? 'bg-[#8C7242]' : 'bg-[#7A1C1E]'
                             }`}
                           >
@@ -561,7 +561,7 @@ export function CharacterBuilderPage() {
 
                       {/* Faixa escura inferior com nome */}
                       <div className="px-2.5 py-2.5 bg-[#121214]/95 border-t border-[#2A2A2D] text-center">
-                        <span className="text-xs font-bold text-[#FFFFFF] truncate block">
+                        <span className="text-xs font-bold text-accent-contrast truncate block">
                           {cls.name}
                         </span>
                       </div>
@@ -575,7 +575,7 @@ export function CharacterBuilderPage() {
             <div className="space-y-4 lg:max-h-[calc(100vh-260px)] lg:overflow-y-auto lg:pr-1">
               <div className="p-5 rounded-md bg-[#141416] border border-[#4A1E20] space-y-5">
                 <div className="space-y-2">
-                  <h2 className="text-[22px] font-bold text-[#FFFFFF]">
+                  <h2 className="text-[22px] font-bold text-accent-contrast">
                     {selectedClass ? selectedClass.name : 'Escolha sua Classe'}
                   </h2>
                   <p className="text-[14px] text-[#D4D4D8] leading-relaxed">
@@ -586,7 +586,7 @@ export function CharacterBuilderPage() {
                 </div>
 
                 <div className="space-y-2.5 pt-2 border-t border-[#2A2426]">
-                  <h3 className="text-[18px] font-bold text-[#FFFFFF]">Classe Personalizada</h3>
+                  <h3 className="text-[18px] font-bold text-accent-contrast">Classe Personalizada</h3>
                   <p className="text-[13px] text-[#A1A1AA] leading-relaxed">
                     Tem uma ideia de classe diferente ou homebrew da sua mesa? Crie manualmente com
                     suas próprias características e proficiências.
@@ -600,7 +600,7 @@ export function CharacterBuilderPage() {
                         value={customClassName}
                         onChange={(e) => setCustomClassName(e.target.value)}
                         placeholder="Nome da classe personalizada..."
-                        className="flex-1 h-9 px-3 rounded bg-[#0D0D0E] border border-[#8A2B2E] text-sm text-[#FFFFFF] focus:outline-none"
+                        className="flex-1 h-9 px-3 rounded bg-[#0D0D0E] border border-[#8A2B2E] text-sm text-accent-contrast focus:outline-none"
                       />
                       <button
                         type="button"
@@ -608,7 +608,7 @@ export function CharacterBuilderPage() {
                           setSelectedClassId('custom');
                           setAddingCustomClass(false);
                         }}
-                        className="h-9 px-3 rounded bg-[#7A1C1E] hover:bg-[#962225] text-xs font-bold text-[#FFFFFF] cursor-pointer"
+                        className="h-9 px-3 rounded bg-[#7A1C1E] hover:bg-[#962225] text-xs font-bold text-accent-contrast cursor-pointer"
                       >
                         Aplicar
                       </button>
@@ -630,7 +630,7 @@ export function CharacterBuilderPage() {
               </div>
 
               <div className="p-5 rounded-md bg-[#141416] border border-[#4A1E20] space-y-2">
-                <h3 className="text-[18px] font-bold text-[#FFFFFF]">Por onde começar?</h3>
+                <h3 className="text-[18px] font-bold text-accent-contrast">Por onde começar?</h3>
                 <p className="text-[13px] text-[#A1A1AA] leading-relaxed">
                   Não sabe qual escolher? Pense no papel que você imagina na mesa: linha de frente
                   (Guerreiro, Bárbaro, Paladino), suporte e magia divina (Clérigo, Druida) ou
@@ -670,14 +670,14 @@ export function CharacterBuilderPage() {
                       }}
                       className={`relative aspect-[3/4] rounded-md overflow-hidden border text-left flex flex-col justify-between transition-colors duration-150 cursor-pointer bg-[#1C1C1F] ${
                         selected
-                          ? 'border-[#E0007A] ring-2 ring-[#E0007A]/60'
+                          ? 'border-accent ring-2 ring-accent/60'
                           : 'border-[#2A2A2D] hover:border-[#8A2B2E]'
                       }`}
                     >
                       <div className="p-2 flex items-center justify-end">
                         {sp.badge && (
                           <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold text-[#FFFFFF] ${
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold text-accent-contrast ${
                               sp.badge === 'Personalizado' ? 'bg-[#8C7242]' : 'bg-[#7A1C1E]'
                             }`}
                           >
@@ -693,7 +693,7 @@ export function CharacterBuilderPage() {
                       </div>
 
                       <div className="px-2.5 py-2.5 bg-[#121214]/95 border-t border-[#2A2A2D] text-center">
-                        <span className="text-xs font-bold text-[#FFFFFF] truncate block">
+                        <span className="text-xs font-bold text-accent-contrast truncate block">
                           {sp.name}
                         </span>
                       </div>
@@ -706,7 +706,7 @@ export function CharacterBuilderPage() {
             <div className="space-y-4 lg:max-h-[calc(100vh-260px)] lg:overflow-y-auto lg:pr-1">
               <div className="p-5 rounded-md bg-[#141416] border border-[#4A1E20] space-y-5">
                 <div className="space-y-2">
-                  <h2 className="text-[22px] font-bold text-[#FFFFFF]">
+                  <h2 className="text-[22px] font-bold text-accent-contrast">
                     {selectedSpecies ? selectedSpecies.name : 'Selecione sua Espécie'}
                   </h2>
                   <p className="text-[14px] text-[#D4D4D8] leading-relaxed">
@@ -717,7 +717,7 @@ export function CharacterBuilderPage() {
                 </div>
 
                 <div className="space-y-2.5 pt-2 border-t border-[#2A2426]">
-                  <h3 className="text-[18px] font-bold text-[#FFFFFF]">Espécie Personalizada</h3>
+                  <h3 className="text-[18px] font-bold text-accent-contrast">Espécie Personalizada</h3>
                   <p className="text-[13px] text-[#A1A1AA] leading-relaxed">
                     Quer jogar com uma ancestralidade exclusiva do cenário? Adicione manualmente o
                     nome da sua espécie personalizada.
@@ -730,7 +730,7 @@ export function CharacterBuilderPage() {
                         value={customSpeciesName}
                         onChange={(e) => setCustomSpeciesName(e.target.value)}
                         placeholder="Nome da espécie personalizada..."
-                        className="flex-1 h-9 px-3 rounded bg-[#0D0D0E] border border-[#8A2B2E] text-sm text-[#FFFFFF] focus:outline-none"
+                        className="flex-1 h-9 px-3 rounded bg-[#0D0D0E] border border-[#8A2B2E] text-sm text-accent-contrast focus:outline-none"
                       />
                       <button
                         type="button"
@@ -738,7 +738,7 @@ export function CharacterBuilderPage() {
                           setSelectedSpeciesId('custom');
                           setAddingCustomSpecies(false);
                         }}
-                        className="h-9 px-3 rounded bg-[#7A1C1E] hover:bg-[#962225] text-xs font-bold text-[#FFFFFF] cursor-pointer"
+                        className="h-9 px-3 rounded bg-[#7A1C1E] hover:bg-[#962225] text-xs font-bold text-accent-contrast cursor-pointer"
                       >
                         Aplicar
                       </button>
@@ -760,7 +760,7 @@ export function CharacterBuilderPage() {
               </div>
 
               <div className="p-5 rounded-md bg-[#141416] border border-[#4A1E20] space-y-2">
-                <h3 className="text-[18px] font-bold text-[#FFFFFF]">Por onde começar?</h3>
+                <h3 className="text-[18px] font-bold text-accent-contrast">Por onde começar?</h3>
                 <p className="text-[13px] text-[#A1A1AA] leading-relaxed">
                   Escolha a espécie que melhor combina com a história que você quer interpretar. Você
                   poderá ajustar deslocamento, idiomas e traços livres na ficha depois.
@@ -799,17 +799,17 @@ export function CharacterBuilderPage() {
                       }}
                       className={`w-full h-12 px-4 rounded-md border flex items-center justify-between gap-3 text-left transition-colors duration-150 cursor-pointer ${
                         selected
-                          ? 'bg-[#221417] border-[#E0007A]'
+                          ? 'bg-[#221417] border-accent'
                           : 'bg-[#171618] border-[#2B2528] hover:border-[#8A2B2E]'
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="text-[14px] font-bold text-[#FFFFFF] truncate">
+                        <span className="text-[14px] font-bold text-accent-contrast truncate">
                           {bg.name}
                         </span>
                         {bg.badge && (
                           <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold text-[#FFFFFF] shrink-0 ${
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold text-accent-contrast shrink-0 ${
                               bg.badge === 'Personalizado' ? 'bg-[#8C7242]' : 'bg-[#7A1C1E]'
                             }`}
                           >
@@ -827,7 +827,7 @@ export function CharacterBuilderPage() {
             <div className="space-y-4 lg:max-h-[calc(100vh-260px)] lg:overflow-y-auto lg:pr-1">
               <div className="p-5 rounded-md bg-[#141416] border border-[#4A1E20] space-y-5">
                 <div className="space-y-2">
-                  <h2 className="text-[22px] font-bold text-[#FFFFFF]">
+                  <h2 className="text-[22px] font-bold text-accent-contrast">
                     {selectedBg ? selectedBg.name : 'Selecione seu Antecedente'}
                   </h2>
                   <p className="text-[14px] text-[#D4D4D8] leading-relaxed">
@@ -838,7 +838,7 @@ export function CharacterBuilderPage() {
                 </div>
 
                 <div className="space-y-2.5 pt-2 border-t border-[#2A2426]">
-                  <h3 className="text-[18px] font-bold text-[#FFFFFF]">Antecedente Personalizado</h3>
+                  <h3 className="text-[18px] font-bold text-accent-contrast">Antecedente Personalizado</h3>
                   <p className="text-[13px] text-[#A1A1AA] leading-relaxed">
                     Crie um passado próprio e selecione livremente suas proficiências na próxima
                     etapa.
@@ -851,7 +851,7 @@ export function CharacterBuilderPage() {
                         value={customBgName}
                         onChange={(e) => setCustomBgName(e.target.value)}
                         placeholder="Nome do antecedente personalizado..."
-                        className="flex-1 h-9 px-3 rounded bg-[#0D0D0E] border border-[#8A2B2E] text-sm text-[#FFFFFF] focus:outline-none"
+                        className="flex-1 h-9 px-3 rounded bg-[#0D0D0E] border border-[#8A2B2E] text-sm text-accent-contrast focus:outline-none"
                       />
                       <button
                         type="button"
@@ -859,7 +859,7 @@ export function CharacterBuilderPage() {
                           setSelectedBgId('custom');
                           setAddingCustomBg(false);
                         }}
-                        className="h-9 px-3 rounded bg-[#7A1C1E] hover:bg-[#962225] text-xs font-bold text-[#FFFFFF] cursor-pointer"
+                        className="h-9 px-3 rounded bg-[#7A1C1E] hover:bg-[#962225] text-xs font-bold text-accent-contrast cursor-pointer"
                       >
                         Aplicar
                       </button>
@@ -881,7 +881,7 @@ export function CharacterBuilderPage() {
               </div>
 
               <div className="p-5 rounded-md bg-[#141416] border border-[#4A1E20] space-y-2">
-                <h3 className="text-[18px] font-bold text-[#FFFFFF]">Por onde começar?</h3>
+                <h3 className="text-[18px] font-bold text-accent-contrast">Por onde começar?</h3>
                 <p className="text-[13px] text-[#A1A1AA] leading-relaxed">
                   Ao escolher um antecedente padrão, suas perícias sugeridas já são marcadas
                   automaticamente na etapa de Perícias.
@@ -901,9 +901,9 @@ export function CharacterBuilderPage() {
                 </span>
               </div>
               <div className="space-y-2">
-                <h2 className="text-[20px] font-bold text-[#FFFFFF]">Perícias</h2>
+                <h2 className="text-[20px] font-bold text-accent-contrast">Perícias</h2>
                 <p className="text-xs text-[#A1A1AA] leading-relaxed">
-                  Clique na coluna <strong className="text-[#FFFFFF]">PROFICIÊNCIA</strong> de cada
+                  Clique na coluna <strong className="text-accent-contrast">PROFICIÊNCIA</strong> de cada
                   perícia para alternar entre Nenhuma, Proficiente (+{profBonus}) e Especialista (+
                   {profBonus * 2}).
                 </p>
@@ -936,7 +936,7 @@ export function CharacterBuilderPage() {
                       }}
                       className="grid grid-cols-[1fr_64px_56px_96px_56px] gap-2 items-center px-4 py-2.5 hover:bg-[#1B1B1F] transition-colors cursor-pointer"
                     >
-                      <span className="text-[14px] font-semibold text-[#FFFFFF] truncate">
+                      <span className="text-[14px] font-semibold text-accent-contrast truncate">
                         {sk.name}
                       </span>
 
@@ -962,7 +962,7 @@ export function CharacterBuilderPage() {
                         )}
                       </span>
 
-                      <span className="justify-self-end w-10 h-8 rounded bg-[#0D0D0E] border border-[#242428] flex items-center justify-center text-sm font-bold text-[#FFFFFF] tabular-stat">
+                      <span className="justify-self-end w-10 h-8 rounded bg-[#0D0D0E] border border-[#242428] flex items-center justify-center text-sm font-bold text-accent-contrast tabular-stat">
                         {formatModifier(total)}
                       </span>
                     </div>
@@ -986,7 +986,7 @@ export function CharacterBuilderPage() {
                   className="w-full flex items-center justify-between text-left cursor-pointer"
                 >
                   <div className="space-y-1.5">
-                    <h2 className="text-[18px] font-bold text-[#FFFFFF]">Você</h2>
+                    <h2 className="text-[18px] font-bold text-accent-contrast">Você</h2>
                     <div className="flex flex-wrap gap-1.5">
                       <span className="px-2 py-0.5 rounded bg-[#0D0D0E] text-[11px] font-semibold text-[#D4D4D8]">
                         Nome
@@ -1012,7 +1012,7 @@ export function CharacterBuilderPage() {
                         value={charName}
                         onChange={(e) => setCharName(e.target.value)}
                         placeholder="Nome do personagem"
-                        className="w-full h-10 px-3 rounded bg-[#111113] border border-[#3A3A3E] text-sm text-[#FFFFFF] focus:outline-none focus:border-[#8A2B2E]"
+                        className="w-full h-10 px-3 rounded bg-[#111113] border border-[#3A3A3E] text-sm text-accent-contrast focus:outline-none focus:border-[#8A2B2E]"
                       />
                     </div>
                     <div className="space-y-1">
@@ -1022,7 +1022,7 @@ export function CharacterBuilderPage() {
                         value={pronouns}
                         onChange={(e) => setPronouns(e.target.value)}
                         placeholder="Ex: ele/dele, ela/dela..."
-                        className="w-full h-10 px-3 rounded bg-[#111113] border border-[#3A3A3E] text-sm text-[#FFFFFF] placeholder:text-[#71717A] focus:outline-none focus:border-[#8A2B2E]"
+                        className="w-full h-10 px-3 rounded bg-[#111113] border border-[#3A3A3E] text-sm text-accent-contrast placeholder:text-[#71717A] focus:outline-none focus:border-[#8A2B2E]"
                       />
                     </div>
                   </div>
@@ -1037,7 +1037,7 @@ export function CharacterBuilderPage() {
                   className="w-full flex items-center justify-between text-left cursor-pointer"
                 >
                   <div className="space-y-1.5">
-                    <h2 className="text-[18px] font-bold text-[#FFFFFF]">Detalhes do Personagem</h2>
+                    <h2 className="text-[18px] font-bold text-accent-contrast">Detalhes do Personagem</h2>
                     <div className="flex flex-wrap gap-1.5">
                       {['Alinhamento', 'Fé', 'Estilo de Vida'].map((t) => (
                         <span
@@ -1065,7 +1065,7 @@ export function CharacterBuilderPage() {
                         value={alignment}
                         onChange={(e) => setAlignment(e.target.value)}
                         placeholder="Ex: Neutro e Bom"
-                        className="w-full h-9 px-3 rounded bg-[#111113] border border-[#3A3A3E] text-xs text-[#FFFFFF] placeholder:text-[#71717A] focus:outline-none focus:border-[#8A2B2E]"
+                        className="w-full h-9 px-3 rounded bg-[#111113] border border-[#3A3A3E] text-xs text-accent-contrast placeholder:text-[#71717A] focus:outline-none focus:border-[#8A2B2E]"
                       />
                     </div>
                     <div className="space-y-1">
@@ -1075,7 +1075,7 @@ export function CharacterBuilderPage() {
                         value={faith}
                         onChange={(e) => setFaith(e.target.value)}
                         placeholder="Divindade ou credo"
-                        className="w-full h-9 px-3 rounded bg-[#111113] border border-[#3A3A3E] text-xs text-[#FFFFFF] placeholder:text-[#71717A] focus:outline-none focus:border-[#8A2B2E]"
+                        className="w-full h-9 px-3 rounded bg-[#111113] border border-[#3A3A3E] text-xs text-accent-contrast placeholder:text-[#71717A] focus:outline-none focus:border-[#8A2B2E]"
                       />
                     </div>
                     <div className="space-y-1">
@@ -1085,7 +1085,7 @@ export function CharacterBuilderPage() {
                         value={lifestyle}
                         onChange={(e) => setLifestyle(e.target.value)}
                         placeholder="Ex: Modesto"
-                        className="w-full h-9 px-3 rounded bg-[#111113] border border-[#3A3A3E] text-xs text-[#FFFFFF] placeholder:text-[#71717A] focus:outline-none focus:border-[#8A2B2E]"
+                        className="w-full h-9 px-3 rounded bg-[#111113] border border-[#3A3A3E] text-xs text-accent-contrast placeholder:text-[#71717A] focus:outline-none focus:border-[#8A2B2E]"
                       />
                     </div>
                   </div>
@@ -1103,7 +1103,7 @@ export function CharacterBuilderPage() {
                   className="w-full flex items-center justify-between text-left cursor-pointer"
                 >
                   <div>
-                    <h2 className="text-[18px] font-bold text-[#FFFFFF]">Idiomas</h2>
+                    <h2 className="text-[18px] font-bold text-accent-contrast">Idiomas</h2>
                     <p className="text-xs italic text-[#A1A1AA]">
                       Escolha os idiomas conhecidos pelo seu personagem
                     </p>
@@ -1132,7 +1132,7 @@ export function CharacterBuilderPage() {
                           className={`px-2.5 py-1 rounded text-xs font-semibold border cursor-pointer transition-colors ${
                             active
                               ? 'bg-[#16251D] border-[#2E9E5B] text-[#82C9A0]'
-                              : 'bg-[#111113] border-[#3A3A3E] text-[#A1A1AA] hover:text-[#FFFFFF]'
+                              : 'bg-[#111113] border-[#3A3A3E] text-[#A1A1AA] hover:text-accent-contrast'
                           }`}
                         >
                           {lang}
@@ -1151,7 +1151,7 @@ export function CharacterBuilderPage() {
                   className="w-full flex items-center justify-between text-left cursor-pointer"
                 >
                   <div className="space-y-1.5">
-                    <h2 className="text-[18px] font-bold text-[#FFFFFF]">
+                    <h2 className="text-[18px] font-bold text-accent-contrast">
                       Características Físicas
                     </h2>
                     <div className="flex flex-wrap gap-1.5">
@@ -1190,7 +1190,7 @@ export function CharacterBuilderPage() {
                           value={field.val}
                           onChange={(e) => field.set(e.target.value)}
                           placeholder={field.ph}
-                          className="w-full h-9 px-3 rounded bg-[#111113] border border-[#3A3A3E] text-xs text-[#FFFFFF] placeholder:text-[#71717A] focus:outline-none focus:border-[#8A2B2E]"
+                          className="w-full h-9 px-3 rounded bg-[#111113] border border-[#3A3A3E] text-xs text-accent-contrast placeholder:text-[#71717A] focus:outline-none focus:border-[#8A2B2E]"
                         />
                       </div>
                     ))}
@@ -1213,7 +1213,7 @@ export function CharacterBuilderPage() {
                 disabled={step === 1}
                 onClick={() => setStep((s) => Math.max(1, s - 1) as BuilderStepId)}
                 aria-label="Etapa anterior"
-                className="w-10 h-10 rounded-full bg-[#0E0E10] border border-[#6E2426] hover:border-[#E0007A] text-[#FFFFFF] disabled:opacity-30 disabled:pointer-events-none flex items-center justify-center cursor-pointer transition-colors"
+                className="w-10 h-10 rounded-full bg-[#0E0E10] border border-[#6E2426] hover:border-accent text-accent-contrast disabled:opacity-30 disabled:pointer-events-none flex items-center justify-center cursor-pointer transition-colors"
               >
                 <ArrowLeft className="w-4 h-4" />
               </button>
@@ -1235,8 +1235,8 @@ export function CharacterBuilderPage() {
                       onClick={() => setStep(st.id)}
                       className={`h-7 px-3 rounded-full text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
                         isDone
-                          ? 'bg-[#2E9E5B] text-[#FFFFFF]'
-                          : 'bg-[#D4A72C] text-[#111111]'
+                          ? 'bg-[#2E9E5B] text-accent-contrast'
+                          : 'bg-[#D4A72C] text-ink'
                       }`}
                     >
                       <span>{st.label}</span>
@@ -1258,9 +1258,9 @@ export function CharacterBuilderPage() {
                     aria-label={`Ir para etapa ${st.id}: ${st.label}`}
                     className={`w-7 h-7 rounded-full text-xs font-bold flex items-center justify-center cursor-pointer transition-colors ${
                       isDone
-                        ? 'bg-[#2E9E5B] text-[#FFFFFF]'
+                        ? 'bg-[#2E9E5B] text-accent-contrast'
                         : isPastOrVisited
-                          ? 'bg-[#D4A72C] text-[#111111]'
+                          ? 'bg-[#D4A72C] text-ink'
                           : 'bg-[#2E2E32] text-[#A1A1AA] hover:bg-[#3F3F46]'
                     }`}
                   >
@@ -1286,7 +1286,7 @@ export function CharacterBuilderPage() {
                   else void handleFinishAndReview();
                 }}
                 aria-label={step < 5 ? 'Próxima etapa' : 'Revisar Personagem'}
-                className="w-10 h-10 rounded-full bg-[#0E0E10] border border-[#6E2426] hover:border-[#E0007A] text-[#FFFFFF] flex items-center justify-center cursor-pointer transition-colors"
+                className="w-10 h-10 rounded-full bg-[#0E0E10] border border-[#6E2426] hover:border-accent text-accent-contrast flex items-center justify-center cursor-pointer transition-colors"
               >
                 <ArrowRight className="w-4 h-4" />
               </button>
@@ -1308,7 +1308,7 @@ export function CharacterBuilderPage() {
             onClick={() => setDiceOpen(true)}
             title="Rolador rápido de dados"
             aria-label="Abrir rolador rápido de dados"
-            className="w-11 h-11 rounded-full bg-[#E0007A] hover:bg-[#C4006B] text-[#FFFFFF] flex items-center justify-center cursor-pointer transition-colors shadow-md"
+            className="w-11 h-11 rounded-full bg-accent hover:bg-accent-hover text-accent-contrast flex items-center justify-center cursor-pointer transition-colors shadow-md"
           >
             <Dices className="w-5 h-5" />
           </button>
@@ -1316,7 +1316,7 @@ export function CharacterBuilderPage() {
             type="button"
             onClick={() => setDiceOpen(true)}
             aria-label="Expandir painel lateral"
-            className="h-9 w-6 rounded-l-md bg-[#4A4A52] hover:bg-[#5B5B66] text-[#FFFFFF] flex items-center justify-center cursor-pointer transition-colors"
+            className="h-9 w-6 rounded-l-md bg-[#4A4A52] hover:bg-[#5B5B66] text-accent-contrast flex items-center justify-center cursor-pointer transition-colors"
           >
             <ChevronsLeft className="w-4 h-4" />
           </button>

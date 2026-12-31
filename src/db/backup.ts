@@ -54,7 +54,7 @@ export async function importCampaignFromJson(rawJson: string): Promise<CampaignB
 
   const data = parsed as Partial<CampaignBackupPayload>;
   if (data.version !== 1 || !data.campaign?.id || !data.campaign?.name) {
-    throw new Error('Formato de backup não reconhecido (esperado backup MesaViva v1).');
+    throw new Error('Formato de backup não reconhecido (esperado backup ProjetoRPG v1).');
   }
 
   const campaign = {

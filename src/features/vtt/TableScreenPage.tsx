@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
+import { useParams } from 'react-router-dom';
 import { AlertTriangle, Maximize2, Swords } from 'lucide-react';
 import { db } from '../../db/database';
 import { createTableChannel, postTableMessage, type TableSyncMessage } from '../../lib/broadcast';
+import { canControlToken, sanitizeMapForPlayers } from '../../lib/mapPermissions';
 import { useBlobUrl } from '../../lib/useBlobUrl';
 import { subscribeTableChannel } from '../../services/supabase/realtime';
+import { fetchCampaignMapsRemote, fetchCampaignRemote } from '../../services/supabase/sync';
 import { useSessionStore } from '../../stores/useSessionStore';
 import { assetUrl } from '../../utils/api';
 import { toggleNativeFullscreenSafely } from '../../utils/platform';
@@ -12,6 +15,7 @@ import { FogCanvas } from './FogCanvas';
 import { TokenLayer } from './TokenLayer';
 
 export function TableScreenPage() {
+  const { campaignId: routeCampaignId } = useParams<{ campaignId?: string }>();
   const [map, setMap] = useState<TacticalMapData | null>(null);
   const [fogDataUrl, setFogDataUrl] = useState<string | null>(null);
   const [combat, setCombat] = useState<CombatSession | null>(null);
@@ -24,32 +28,73 @@ export function TableScreenPage() {
 
   useEffect(() => {
     let mounted = true;
-    db.maps
-      .orderBy('updatedAt')
-      .reverse()
-      .first()
-      .then(async (latestMap) => {
+    setMap(null);
+    setCombat(null);
+    setFogDataUrl(null);
+    setCampaignDeletedNotice(false);
+
+    void (async () => {
+      if (routeCampaignId) {
+        const remoteCamp = await fetchCampaignRemote(routeCampaignId).catch(() => null);
+        const localCamp = await db.campaigns.get(routeCampaignId);
+        const campInfo = remoteCamp ?? localCamp ?? null;
+
+        // Se a campanha explicitamente não está transmitindo nenhum mapa ao vivo, aguarda transmissão
+        if (campInfo && campInfo.isMapLive === false) {
+          if (mounted) setMap(null);
+        } else {
+          const targetMapId = campInfo?.activeMapId ?? null;
+          const localMaps = await db.maps
+            .where('campaignId')
+            .equals(routeCampaignId)
+            .reverse()
+            .sortBy('updatedAt');
+          let liveMap = targetMapId
+            ? localMaps.find((m) => m.id === targetMapId) ?? null
+            : localMaps[localMaps.length - 1] ?? null;
+
+          if (!liveMap) {
+            const remoteMaps = await fetchCampaignMapsRemote(routeCampaignId).catch(() => []);
+            liveMap = targetMapId
+              ? remoteMaps.find((m) => m.id === targetMapId) ?? null
+              : remoteMaps[0] ?? null;
+          }
+          if (!mounted) return;
+          if (liveMap) {
+            setMap(sanitizeMapForPlayers(liveMap));
+          }
+        }
+        const campCombat = await db.combats
+          .where('campaignId')
+          .equals(routeCampaignId)
+          .first();
+        if (mounted && campCombat) setCombat(campCombat);
+      } else {
+        const latestMap = await db.maps.orderBy('updatedAt').reverse().first();
         if (!mounted) return;
         if (latestMap) {
-          setMap(latestMap);
+          setMap(sanitizeMapForPlayers(latestMap));
           const campCombat = await db.combats
             .where('campaignId')
             .equals(latestMap.campaignId)
             .first();
           if (mounted && campCombat) setCombat(campCombat);
         }
-      });
+      }
+    })();
 
     const ch = createTableChannel();
     if (ch) {
       ch.onmessage = (event: MessageEvent<TableSyncMessage>) => {
         const msg = event.data;
         if (msg.type === 'MAP_STATE') {
+          if (routeCampaignId && msg.map.campaignId !== routeCampaignId) return;
           setCampaignDeletedNotice(false);
           setMap(msg.map);
           if (msg.fogDataUrl !== undefined) setFogDataUrl(msg.fogDataUrl);
           if (msg.showInitiativeBar !== undefined) setShowInitiative(msg.showInitiativeBar);
         } else if (msg.type === 'COMBAT_STATE') {
+          if (routeCampaignId && msg.combat.campaignId !== routeCampaignId) return;
           setMap((currentMap) => {
             if (!currentMap || currentMap.campaignId === msg.combat.campaignId) {
               setCombat(msg.combat);
@@ -57,6 +102,7 @@ export function TableScreenPage() {
             return currentMap;
           });
         } else if (msg.type === 'CAMPAIGN_DELETED') {
+          if (routeCampaignId && msg.campaignId !== routeCampaignId) return;
           setMap((prev) => {
             if (!prev || prev.campaignId === msg.campaignId) {
               setFogDataUrl(null);
@@ -74,67 +120,120 @@ export function TableScreenPage() {
     const activeRoomCode =
       useSessionStore.getState().roomCode || localStorage.getItem('mesaviva:dmRoomCode');
 
-    const realtimeController = activeRoomCode
-      ? subscribeTableChannel({
-          roomCode: activeRoomCode,
-          campaignId: useSessionStore.getState().activeCampaignId,
-          presenceKey: `mesa-${Date.now()}`,
-          handlers: {
-            onCampaignDeleted: (payload) => {
-              if (!payload?.campaignId) return;
-              const deletedId = payload.campaignId;
-              setMap((prev) => {
-                if (!prev || prev.campaignId === deletedId) {
+    const realtimeController =
+      routeCampaignId || activeRoomCode
+        ? subscribeTableChannel({
+            roomCode: activeRoomCode || routeCampaignId || '',
+            campaignId: routeCampaignId ?? useSessionStore.getState().activeCampaignId,
+            channelNameOverride: routeCampaignId ? `mesa:${routeCampaignId}` : undefined,
+            presenceKey: `projecao-${Date.now()}`,
+            handlers: {
+              onCampaignDeleted: (payload) => {
+                if (!payload?.campaignId) return;
+                if (routeCampaignId && payload.campaignId !== routeCampaignId) return;
+                const deletedId = payload.campaignId;
+                setMap((prev) => {
+                  if (!prev || prev.campaignId === deletedId) {
+                    setFogDataUrl(null);
+                    setCampaignDeletedNotice(true);
+                    return null;
+                  }
+                  return prev;
+                });
+                setCombat((prev) => (prev && prev.campaignId === deletedId ? null : prev));
+              },
+              onCharacterRemoved: (payload) => {
+                const charId = payload?.characterId;
+                if (!charId) return;
+                if (routeCampaignId && payload?.campaignId && payload.campaignId !== routeCampaignId) return;
+                setMap((prev) => {
+                  if (!prev) return prev;
+                  if (payload?.campaignId && prev.campaignId !== payload.campaignId) return prev;
+                  if (!prev.tokens.some((t) => t.sourceId === charId)) return prev;
+                  return {
+                    ...prev,
+                    tokens: prev.tokens.filter((t) => t.sourceId !== charId),
+                  };
+                });
+                setCombat((prev) => {
+                  if (!prev) return prev;
+                  if (payload?.campaignId && prev.campaignId !== payload.campaignId) return prev;
+                  const nextCombatants = prev.combatants.filter((c) => c.sourceId !== charId);
+                  if (nextCombatants.length === prev.combatants.length) return prev;
+                  return {
+                    ...prev,
+                    combatants: nextCombatants,
+                    turnIndex:
+                      nextCombatants.length === 0
+                        ? 0
+                        : Math.min(prev.turnIndex, nextCombatants.length - 1),
+                  };
+                });
+              },
+              onMapUpdated: (payload) => {
+                if (!payload?.map) return;
+                if (routeCampaignId && payload.map.campaignId !== routeCampaignId) return;
+                setCampaignDeletedNotice(false);
+                const sanitized = sanitizeMapForPlayers(payload.map);
+                setMap((prev) => ({
+                  ...(prev ?? sanitized),
+                  ...sanitized,
+                  imageBlobId:
+                    prev?.id === sanitized.id ? prev.imageBlobId : sanitized.imageBlobId,
+                  fogMaskBlobId:
+                    prev?.id === sanitized.id ? prev.fogMaskBlobId : sanitized.fogMaskBlobId,
+                }));
+              },
+              onMapBroadcastChanged: async (payload) => {
+                if (!payload) return;
+                if (routeCampaignId && payload.campaignId !== routeCampaignId) return;
+                if (!payload.isMapLive || !payload.activeMapId) {
+                  setMap(null);
                   setFogDataUrl(null);
-                  setCampaignDeletedNotice(true);
-                  return null;
+                  return;
                 }
-                return prev;
-              });
-              setCombat((prev) => (prev && prev.campaignId === deletedId ? null : prev));
+                const localMap = await db.maps.get(payload.activeMapId);
+                if (localMap) {
+                  setMap(sanitizeMapForPlayers(localMap));
+                  return;
+                }
+                const remoteMaps = await fetchCampaignMapsRemote(payload.campaignId).catch(() => []);
+                const liveRemote = remoteMaps.find((m) => m.id === payload.activeMapId);
+                if (liveRemote) {
+                  setMap(sanitizeMapForPlayers(liveRemote));
+                }
+              },
+              onMapDeleted: (payload) => {
+                if (!payload) return;
+                if (routeCampaignId && payload.campaignId !== routeCampaignId) return;
+                setMap((prev) => (prev && prev.id === payload.mapId ? null : prev));
+              },
+              onMapTokenMoving: (payload) => {
+                if (!payload) return;
+                if (routeCampaignId && payload.campaignId !== routeCampaignId) return;
+                setMap((prev) => {
+                  if (!prev || prev.id !== payload.mapId) return prev;
+                  const target = prev.tokens.find((t) => t.id === payload.tokenId);
+                  if (!target) return prev;
+                  if (payload.senderRole !== 'gm') {
+                    const allowed = canControlToken(target, {
+                      role: 'player',
+                      characterId: payload.senderCharacterId,
+                      playerId: payload.senderPlayerId,
+                    });
+                    if (!allowed) return prev;
+                  }
+                  return {
+                    ...prev,
+                    tokens: prev.tokens.map((t) =>
+                      t.id === payload.tokenId ? { ...t, x: payload.x, y: payload.y } : t,
+                    ),
+                  };
+                });
+              },
             },
-            onCharacterRemoved: (payload) => {
-              const charId = payload?.characterId;
-              if (!charId) return;
-              setMap((prev) => {
-                if (!prev) return prev;
-                if (payload?.campaignId && prev.campaignId !== payload.campaignId) return prev;
-                if (!prev.tokens.some((t) => t.sourceId === charId)) return prev;
-                return {
-                  ...prev,
-                  tokens: prev.tokens.filter((t) => t.sourceId !== charId),
-                };
-              });
-              setCombat((prev) => {
-                if (!prev) return prev;
-                if (payload?.campaignId && prev.campaignId !== payload.campaignId) return prev;
-                const nextCombatants = prev.combatants.filter((c) => c.sourceId !== charId);
-                if (nextCombatants.length === prev.combatants.length) return prev;
-                return {
-                  ...prev,
-                  combatants: nextCombatants,
-                  turnIndex:
-                    nextCombatants.length === 0
-                      ? 0
-                      : Math.min(prev.turnIndex, nextCombatants.length - 1),
-                };
-              });
-            },
-            onMapUpdated: (payload) => {
-              if (!payload?.map) return;
-              setCampaignDeletedNotice(false);
-              setMap((prev) => ({
-                ...(prev ?? payload.map),
-                ...payload.map,
-                imageBlobId:
-                  prev?.id === payload.map.id ? prev.imageBlobId : payload.map.imageBlobId,
-                fogMaskBlobId:
-                  prev?.id === payload.map.id ? prev.fogMaskBlobId : payload.map.fogMaskBlobId,
-              }));
-            },
-          },
-        })
-      : null;
+          })
+        : null;
 
     return () => {
       mounted = false;
@@ -143,7 +242,7 @@ export function TableScreenPage() {
         void realtimeController.unsubscribe();
       }
     };
-  }, []);
+  }, [routeCampaignId]);
 
   useEffect(() => {
     if (!map) return;

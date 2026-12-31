@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+﻿import { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   CheckSquare,
@@ -65,8 +65,8 @@ function CharacterHubCard({
       }}
       className={`group relative p-4 rounded-lg border text-left flex flex-col justify-between gap-3 transition-colors cursor-pointer ${
         selected
-          ? 'bg-[#FDF5F9] border-[#E0007A] ring-2 ring-[#E0007A]/30'
-          : 'bg-[#FFFFFF] hover:bg-[#FDF5F9]/60 border-[#EAEAEA] hover:border-[#E0007A]/60'
+          ? 'bg-accent-soft border-accent ring-2 ring-accent/30'
+          : 'bg-surface hover:bg-accent-soft/60 border-subtle hover:border-accent/60'
       }`}
     >
       {/* Topo: Checkbox de seleção + Avatar + Info + Lixeira discreta */}
@@ -82,17 +82,17 @@ function CharacterHubCard({
             title={selected ? 'Desmarcar ficha' : 'Selecionar ficha'}
             className={`w-5 h-5 rounded border flex items-center justify-center shrink-0 transition-all cursor-pointer ${
               selected
-                ? 'bg-[#E0007A] border-[#E0007A] text-[#FFFFFF]'
+                ? 'bg-accent border-accent text-accent-contrast'
                 : selectionMode
-                  ? 'bg-[#FFFFFF] border-[#9B0059] text-transparent'
-                  : 'bg-[#FFFFFF] border-[#C4C4C4] text-transparent opacity-60 group-hover:opacity-100'
+                  ? 'bg-surface border-accent text-transparent'
+                  : 'bg-surface border-strong text-transparent opacity-60 group-hover:opacity-100'
             }`}
           >
             <Check className="w-3.5 h-3.5 stroke-[3]" />
           </button>
 
           <div
-            className="w-10 h-10 rounded-full shrink-0 overflow-hidden flex items-center justify-center text-xs font-bold text-[#FFFFFF] border-2"
+            className="w-10 h-10 rounded-full shrink-0 overflow-hidden flex items-center justify-center text-xs font-bold text-accent-contrast border-2"
             style={{
               backgroundColor: imgSrc ? '#1C1C1F' : ch.avatarColor || '#9B0059',
               borderColor: ch.avatarColor || '#9B0059',
@@ -107,14 +107,14 @@ function CharacterHubCard({
 
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="text-[14px] font-bold text-[#111111] truncate">{ch.name}</span>
+              <span className="text-[14px] font-bold text-ink truncate">{ch.name}</span>
               {(ch.pdfSheetBlobId || ch.pdfSheetUrl) && (
-                <span className="px-1.5 py-0.5 rounded bg-[#FDF5F9] border border-[#EEDCE6] text-[10px] font-bold text-[#9B0059] shrink-0">
+                <span className="px-1.5 py-0.5 rounded bg-accent-soft border border-accent-border text-[10px] font-bold text-accent-text shrink-0">
                   PDF
                 </span>
               )}
             </div>
-            <div className="text-[12px] text-[#767676] truncate">
+            <div className="text-[12px] text-ink-muted truncate">
               {ch.race} • {ch.className} Nv. {ch.level}
             </div>
           </div>
@@ -128,7 +128,7 @@ function CharacterHubCard({
           }}
           title={`Apagar ${ch.name}`}
           aria-label={`Apagar ficha ${ch.name}`}
-          className="w-7 h-7 rounded-md border border-transparent hover:border-[#D93025]/50 hover:bg-[#FDF2F2] text-[#A1A1AA] hover:text-[#D93025] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+          className="w-7 h-7 rounded-md border border-transparent hover:border-crimson/50 hover:bg-crimson-soft text-[#A1A1AA] hover:text-[var(--danger-text)] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
         >
           <Trash2 className="w-3.5 h-3.5" />
         </button>
@@ -140,10 +140,10 @@ function CharacterHubCard({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-2.5 text-xs font-bold tabular-stat">
-          <span className="inline-flex items-center gap-0.5 text-[#B58900]">
+          <span className="inline-flex items-center gap-0.5 text-accent">
             <Shield className="w-3.5 h-3.5" /> {ch.armorClass}
           </span>
-          <span className="inline-flex items-center gap-0.5 text-[#E0007A]">
+          <span className="inline-flex items-center gap-0.5 text-accent">
             <Heart className="w-3.5 h-3.5" /> {ch.hpCurrent}/{ch.hpMax}
           </span>
         </div>
@@ -152,7 +152,7 @@ function CharacterHubCard({
           <button
             type="button"
             onClick={onOpenEditor}
-            className="h-7 px-2 rounded border border-[#EAEAEA] hover:border-[#9B0059] text-[11px] font-bold text-[#9B0059] inline-flex items-center gap-1 cursor-pointer transition-colors"
+            className="h-7 px-2 rounded border border-subtle hover:border-accent text-[11px] font-bold text-accent-text inline-flex items-center gap-1 cursor-pointer transition-colors"
           >
             <FileText className="w-3 h-3" />
             Editar 5e
@@ -160,15 +160,15 @@ function CharacterHubCard({
           <button
             type="button"
             onClick={onOpenToken}
-            className="h-7 px-2 rounded border border-[#D8D8D8] bg-[#FFFFFF] hover:border-[#E0007A] text-[11px] font-semibold text-[#333333] inline-flex items-center gap-1 cursor-pointer"
+            className="h-7 px-2 rounded border border-strong bg-surface hover:border-accent text-[11px] font-semibold text-ink-secondary inline-flex items-center gap-1 cursor-pointer"
           >
-            <CircleDot className="w-3 h-3 text-[#E0007A]" />
+            <CircleDot className="w-3 h-3 text-accent" />
             Token
           </button>
           <button
             type="button"
             onClick={onOpenTableMode}
-            className="h-7 px-2 rounded bg-[#FDF5F9] hover:bg-[#E0007A] border border-[#EEDCE6] text-[11px] font-bold text-[#9B0059] hover:text-[#FFFFFF] inline-flex items-center gap-1 cursor-pointer transition-colors"
+            className="h-7 px-2 rounded bg-accent-soft hover:bg-accent border border-accent-border text-[11px] font-bold text-accent-text hover:text-accent-contrast inline-flex items-center gap-1 cursor-pointer transition-colors"
           >
             <Swords className="w-3 h-3" />
             Mesa
@@ -245,7 +245,7 @@ export function CharactersHubView({
     <section className="max-w-[1200px] mx-auto px-4 sm:px-8 py-8 sm:py-10 space-y-5">
       {/* Cabeçalho Principal */}
       <div className="space-y-1">
-        <h1 className="text-[28px] sm:text-[32px] font-extrabold tracking-[-0.02em] text-[#111111] leading-tight">
+        <h1 className="text-[28px] sm:text-[32px] font-extrabold tracking-[-0.02em] text-ink leading-tight">
           Meus personagens
         </h1>
       </div>
@@ -258,7 +258,7 @@ export function CharactersHubView({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar um personagem (nome, classe ou raça)"
-            className="h-10 flex-1 sm:w-72 px-4 rounded-md bg-[#E9E9E9] border border-transparent focus:border-[#E0007A] focus:bg-[#FFFFFF] text-[13px] font-semibold text-[#111111] placeholder:text-[#767676] focus:outline-none transition-colors"
+            className="h-10 flex-1 sm:w-72 px-4 rounded-md bg-elevated border border-transparent focus:border-accent focus:bg-surface text-[13px] font-semibold text-ink placeholder:text-ink-muted focus:outline-none transition-colors"
           />
 
           {characters.length > 0 && (
@@ -270,8 +270,8 @@ export function CharactersHubView({
               }}
               className={`h-10 px-3 rounded-md border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                 selectionMode || selectedIds.size > 0
-                  ? 'bg-[#FDF5F9] border-[#E0007A] text-[#E0007A]'
-                  : 'bg-[#FFFFFF] border-[#D8D8D8] text-[#333333] hover:border-[#9B0059]'
+                  ? 'bg-accent-soft border-accent text-accent'
+                  : 'bg-surface border-strong text-ink-secondary hover:border-accent'
               }`}
             >
               <CheckSquare className="w-3.5 h-3.5" />
@@ -284,7 +284,7 @@ export function CharactersHubView({
           <button
             type="button"
             onClick={onCreateDigitalDnd5e}
-            className="h-9 px-3.5 rounded-md bg-[#E0007A] hover:bg-[#C4006B] text-[#FFFFFF] text-[13px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            className="h-9 px-3.5 rounded-md bg-accent hover:bg-accent-hover text-accent-contrast text-[13px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
           >
             <UserPlus className="w-4 h-4" />
             <span>Novo Personagem</span>
@@ -293,16 +293,16 @@ export function CharactersHubView({
           <button
             type="button"
             onClick={onOpenPdfImportModal}
-            className="h-9 px-3.5 rounded-md bg-[#FDF5F9] hover:bg-[#FAECF3] border border-[#EEDCE6] hover:border-[#E0007A] text-[13px] font-bold text-[#9B0059] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            className="h-9 px-3.5 rounded-md bg-accent-soft hover:bg-elevated border border-accent-border hover:border-accent text-[13px] font-bold text-accent-text inline-flex items-center gap-1.5 cursor-pointer transition-colors"
           >
-            <FileUp className="w-4 h-4 text-[#E0007A]" />
+            <FileUp className="w-4 h-4 text-accent" />
             <span>Subir Ficha em PDF</span>
           </button>
 
           <button
             type="button"
             onClick={onCreateGame}
-            className="h-9 px-2.5 inline-flex items-center gap-1 text-[13px] font-bold text-[#9B0059] hover:text-[#E0007A] cursor-pointer transition-colors"
+            className="h-9 px-2.5 inline-flex items-center gap-1 text-[13px] font-bold text-accent-text hover:text-accent cursor-pointer transition-colors"
           >
             <Plus className="w-4 h-4" />
             <span>Criar um jogo</span>
@@ -312,8 +312,8 @@ export function CharactersHubView({
 
       {/* Barra contextual de seleção em lote */}
       {selectedIds.size > 0 && (
-        <div className="px-4 py-3 rounded-lg bg-[#FDF5F9] border border-[#E0007A] flex flex-wrap items-center justify-between gap-3">
-          <span className="text-xs sm:text-sm font-bold text-[#111111] tabular-stat">
+        <div className="px-4 py-3 rounded-lg bg-accent-soft border border-accent flex flex-wrap items-center justify-between gap-3">
+          <span className="text-xs sm:text-sm font-bold text-ink tabular-stat">
             {selectedIds.size}{' '}
             {selectedIds.size === 1 ? 'ficha selecionada' : 'fichas selecionadas'}
           </span>
@@ -323,7 +323,7 @@ export function CharactersHubView({
               <button
                 type="button"
                 onClick={handleSelectAllFiltered}
-                className="h-8 px-3 rounded-md border border-[#C4C4C4] bg-[#FFFFFF] hover:bg-[#F5F5F5] text-xs font-semibold text-[#111111] cursor-pointer"
+                className="h-8 px-3 rounded-md border border-strong bg-surface hover:bg-inset text-xs font-semibold text-ink cursor-pointer"
               >
                 Selecionar todos ({filtered.length})
               </button>
@@ -332,7 +332,7 @@ export function CharactersHubView({
             <button
               type="button"
               onClick={handleClearSelection}
-              className="h-8 px-3 rounded-md border border-[#C4C4C4] bg-[#FFFFFF] hover:bg-[#F5F5F5] text-xs font-semibold text-[#555555] cursor-pointer"
+              className="h-8 px-3 rounded-md border border-strong bg-surface hover:bg-inset text-xs font-semibold text-ink-secondary cursor-pointer"
             >
               Limpar seleção
             </button>
@@ -340,7 +340,7 @@ export function CharactersHubView({
             <button
               type="button"
               onClick={() => onRequestDeleteCharacters(selectedCharacters)}
-              className="h-8 px-3.5 rounded-md bg-[#D93025] hover:bg-[#B91C1C] text-[#FFFFFF] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="h-8 px-3.5 rounded-md bg-crimson hover:bg-crimson-hover text-accent-contrast text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Apagar selecionadas</span>
@@ -351,13 +351,13 @@ export function CharactersHubView({
 
       {/* Grade de Personagens ou Estado Vazio */}
       {filtered.length === 0 ? (
-        <div className="py-12 px-6 rounded-lg border border-dashed border-[#D8D8D8] text-center space-y-3">
-          <p className="text-[15px] font-bold text-[#111111]">
+        <div className="py-12 px-6 rounded-lg border border-dashed border-strong text-center space-y-3">
+          <p className="text-[15px] font-bold text-ink">
             {characters.length === 0
               ? 'Você ainda não possui fichas de personagem.'
               : 'Nenhum personagem encontrado para esta busca.'}
           </p>
-          <p className="text-[13px] text-[#767676] max-w-md mx-auto">
+          <p className="text-[13px] text-ink-muted max-w-md mx-auto">
             Crie uma nova ficha editável de D&amp;D 5e ou importe diretamente um arquivo PDF.
           </p>
           {characters.length === 0 && (
@@ -365,7 +365,7 @@ export function CharactersHubView({
               <button
                 type="button"
                 onClick={onCreateDigitalDnd5e}
-                className="h-9 px-4 rounded-md bg-[#E0007A] hover:bg-[#C4006B] text-[#FFFFFF] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                className="h-9 px-4 rounded-md bg-accent hover:bg-accent-hover text-accent-contrast text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <UserPlus className="w-4 h-4" />
                 Novo Personagem
@@ -373,9 +373,9 @@ export function CharactersHubView({
               <button
                 type="button"
                 onClick={onOpenPdfImportModal}
-                className="h-9 px-4 rounded-md border border-[#C4C4C4] bg-[#FFFFFF] hover:border-[#E0007A] text-[#111111] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                className="h-9 px-4 rounded-md border border-strong bg-surface hover:border-accent text-ink text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <FileUp className="w-4 h-4 text-[#E0007A]" />
+                <FileUp className="w-4 h-4 text-accent" />
                 Subir Ficha em PDF
               </button>
             </div>

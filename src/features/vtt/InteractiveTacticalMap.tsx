@@ -1,13 +1,20 @@
 import { generateUUID } from '../../utils/uuid';
 import { assetUrl } from '../../utils/api';
 import { computeNormalizedWheelZoomFactor } from '../../utils/platform';
+import { canControlToken, sanitizeMapForPlayers, type MapSessionContext } from '../../lib/mapPermissions';
 import { broadcastToTable } from '../../services/supabase/realtime';
 import { uploadAsset } from '../../services/supabase/storage';
-import { upsertMapRemote } from '../../services/supabase/sync';
+import {
+  deleteCampaignMapRemote,
+  moveOwnTokenRemote,
+  setLiveCampaignMapRemote,
+  upsertMapRemote,
+} from '../../services/supabase/sync';
 import { useSessionStore } from '../../stores/useSessionStore';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
+  AlertTriangle,
   Circle,
   CloudFog,
   Eraser,
@@ -17,6 +24,7 @@ import {
   Hand,
   Heart,
   ImagePlus,
+  Loader2,
   Magnet,
   Maximize2,
   Minimize2,
@@ -28,8 +36,10 @@ import {
   PanelRightOpen,
   PenTool,
   Plus,
+  Radio,
   Ruler,
   Slash,
+  Square,
   Trash2,
   Upload,
   Users,
@@ -37,7 +47,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { Badge, Button, Input } from '../../components/ui';
+import { Badge, Button, Input, Modal } from '../../components/ui';
 import { db, saveBlob } from '../../db/database';
 import { createTableChannel, postTableMessage } from '../../lib/broadcast';
 import { ALL_CONDITIONS } from '../../lib/dnd5e';
@@ -56,6 +66,8 @@ import { TokenLayer } from './TokenLayer';
 export interface InteractiveTacticalMapProps {
   campaignId: string;
   initialExpanded?: boolean;
+  /** Sobrescreve detecção automática de papel (quando não informado, lê do useSessionStore) */
+  viewerRole?: 'gm' | 'player';
 }
 
 type ToolMode = 'select' | 'pan' | 'ruler' | 'fog-reveal' | 'fog-hide' | 'draw';
@@ -76,7 +88,22 @@ function isEditableElement(target: EventTarget | null): boolean {
 export function InteractiveTacticalMap({
   campaignId,
   initialExpanded = false,
+  viewerRole,
 }: InteractiveTacticalMapProps) {
+  const { role: storeRole, gmToken, roomCode, activeCharacterId, playerId } = useSessionStore();
+  const effectiveRole: 'gm' | 'player' = (viewerRole ?? storeRole) === 'gm' ? 'gm' : 'player';
+  const isGm = effectiveRole === 'gm';
+
+  const mapSession = useMemo<MapSessionContext>(
+    () => ({
+      role: effectiveRole,
+      characterId: activeCharacterId,
+      playerId,
+    }),
+    [effectiveRole, activeCharacterId, playerId],
+  );
+
+  const campaign = useLiveQuery(() => db.campaigns.get(campaignId), [campaignId]);
   const maps = useLiveQuery(
     () => db.maps.where('campaignId').equals(campaignId).reverse().sortBy('updatedAt'),
     [campaignId],
@@ -92,15 +119,51 @@ export function InteractiveTacticalMap({
   const combatSession = useCombatStore((s) => s.session);
 
   const [activeMapId, setActiveMapId] = useState<string | null>(null);
-  const activeMap = maps?.find((m) => m.id === activeMapId) ?? maps?.[0] ?? null;
+  const liveMapId = campaign?.isMapLive ? campaign.activeMapId ?? null : null;
+
+  // Jogadores veem EXCLUSIVAMENTE o mapa transmitido ao vivo; Mestre pode alternar/preparar qualquer mapa
+  const activeMap = useMemo(() => {
+    if (!maps || maps.length === 0) return null;
+    if (!isGm) {
+      if (!campaign?.isMapLive || !campaign.activeMapId) return null;
+      return maps.find((m) => m.id === campaign.activeMapId) ?? null;
+    }
+    return maps.find((m) => m.id === activeMapId) ?? maps[0] ?? null;
+  }, [maps, isGm, campaign?.isMapLive, campaign?.activeMapId, activeMapId]);
+
+  const isCurrentMapLive = Boolean(
+    activeMap && campaign?.isMapLive && campaign.activeMapId === activeMap.id,
+  );
+
   const blobImageUrl = useBlobUrl(activeMap?.imageBlobId);
   const mapImageUrl = blobImageUrl || assetUrl(activeMap?.imageUrl) || null;
 
   // Modo Expandido (fullscreen modal) + Painéis recolhíveis
   const [expanded, setExpanded] = useState(initialExpanded);
-  const [sidePanelOpen, setSidePanelOpen] = useState(true);
+  const [sidePanelOpen, setSidePanelOpen] = useState(isGm);
   const [sideTab, setSideTab] = useState<'inspector' | 'tokens' | 'grid'>('tokens');
   const [showInitiativeOnTv, setShowInitiativeOnTv] = useState(true);
+
+  // Modais e feedback de Apagar Mapa / Transmissão
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [deletingMap, setDeletingMap] = useState(false);
+  const [broadcastingBusy, setBroadcastingBusy] = useState(false);
+  const [mapNotice, setMapNotice] = useState<string | null>(null);
+
+  function showMapNotice(msg: string) {
+    setMapNotice(msg);
+    window.setTimeout(() => setMapNotice((prev) => (prev === msg ? null : prev)), 3200);
+  }
+
+  // Garante que jogadores nunca fiquem com ferramenta exclusiva do Mestre selecionada
+  useEffect(() => {
+    if (!isGm) {
+      setSidePanelOpen(false);
+      setTool((cur) =>
+        cur === 'fog-reveal' || cur === 'fog-hide' || cur === 'draw' ? 'select' : cur,
+      );
+    }
+  }, [isGm]);
 
   // Ferramentas e Navegação
   const [tool, setTool] = useState<ToolMode>('select');
@@ -211,34 +274,44 @@ export function InteractiveTacticalMap({
     return () => window.clearTimeout(timer);
   }, [expanded, activeMap?.id]);
 
-  // Persistência no Supabase (Postgres + Realtime Broadcast)
+  // Persistência no Supabase (Postgres via RPC validada + Realtime Broadcast APENAS se o mapa estiver Ao Vivo)
   const syncMapToServer = useCallback(
     (map: TacticalMapData, immediate = false) => {
+      if (!isGm) return;
       if (serverSyncTimerRef.current) {
         window.clearTimeout(serverSyncTimerRef.current);
         serverSyncTimerRef.current = null;
       }
 
       const doSync = () => {
-        void upsertMapRemote(map);
-        const activeRoomCode = useSessionStore.getState().roomCode;
+        const { gmToken: currentGmToken, roomCode: activeRoomCode } = useSessionStore.getState();
+        void upsertMapRemote(map, undefined, currentGmToken);
+
+        // Modo Preparação vs Ao Vivo: só transmite em tempo real se ESTE mapa for o mapa Ao Vivo
+        const isLiveNow = Boolean(campaign?.isMapLive && campaign?.activeMapId === map.id);
+        if (!isLiveNow) return;
+
+        const sanitized = sanitizeMapForPlayers({
+          ...map,
+          imageBlobId: undefined,
+          fogMaskBlobId: undefined,
+        });
+        const payload = {
+          campaignId: map.campaignId,
+          map: sanitized,
+          showInitiativeBar: showInitiativeOnTv,
+        };
+
+        void broadcastToTable(map.campaignId, 'map:updated', payload);
         if (activeRoomCode) {
-          void broadcastToTable(activeRoomCode, 'map:updated', {
-            campaignId: map.campaignId,
-            map: {
-              ...map,
-              imageBlobId: undefined,
-              fogMaskBlobId: undefined,
-            },
-            showInitiativeBar: showInitiativeOnTv,
-          });
+          void broadcastToTable(activeRoomCode, 'map:updated', payload);
         }
       };
 
       if (immediate) doSync();
       else serverSyncTimerRef.current = window.setTimeout(doSync, 250);
     },
-    [showInitiativeOnTv],
+    [isGm, campaign?.isMapLive, campaign?.activeMapId, showInitiativeOnTv],
   );
 
   useEffect(() => {
@@ -467,12 +540,54 @@ export function InteractiveTacticalMap({
 
   function handleMoveToken(id: string, x: number, y: number, commit = false) {
     if (!activeMap) return;
+    const targetToken = activeMap.tokens.find((t) => t.id === id);
+    if (!targetToken || !canControlToken(targetToken, mapSession)) return;
+
     const nextTokens = activeMap.tokens.map((t) => (t.id === id ? { ...t, x, y } : t));
-    void patchMap({ tokens: nextTokens }, { immediateServerSync: commit });
+
+    if (isGm) {
+      void patchMap({ tokens: nextTokens }, { immediateServerSync: commit });
+      return;
+    }
+
+    // Jogador movendo EXCLUSIVAMENTE seu próprio token (otimista local + Broadcast + RPC move_own_token)
+    const updatedMap: TacticalMapData = {
+      ...activeMap,
+      tokens: nextTokens,
+      updatedAt: Date.now(),
+    };
+    void db.maps.put(updatedMap);
+
+    const moveEvent = {
+      campaignId: activeMap.campaignId,
+      mapId: activeMap.id,
+      tokenId: id,
+      x,
+      y,
+      senderRole: 'player' as const,
+      senderCharacterId: activeCharacterId,
+      senderPlayerId: playerId,
+    };
+    void broadcastToTable(activeMap.campaignId, 'map:token-moving', moveEvent);
+    if (roomCode) {
+      void broadcastToTable(roomCode, 'map:token-moving', moveEvent);
+    }
+
+    if (commit && roomCode) {
+      void moveOwnTokenRemote({
+        sessionCode: roomCode,
+        mapId: activeMap.id,
+        tokenId: id,
+        characterId: activeCharacterId,
+        playerId,
+        x,
+        y,
+      });
+    }
   }
 
   function updateSelectedToken(patch: Partial<MapToken>) {
-    if (!activeMap || !selectedTokenId) return;
+    if (!isGm || !activeMap || !selectedTokenId) return;
     const nextTokens = activeMap.tokens.map((t) =>
       t.id === selectedTokenId ? { ...t, ...patch } : t,
     );
@@ -480,14 +595,14 @@ export function InteractiveTacticalMap({
   }
 
   function removeSelectedToken() {
-    if (!activeMap || !selectedTokenId) return;
+    if (!isGm || !activeMap || !selectedTokenId) return;
     const nextTokens = activeMap.tokens.filter((t) => t.id !== selectedTokenId);
     setSelectedTokenId(null);
     void patchMap({ tokens: nextTokens }, { immediateServerSync: true });
   }
 
   async function addTokenAtVisibleCenter(token: Omit<MapToken, 'id' | 'x' | 'y'>) {
-    if (!activeMap) return;
+    if (!isGm || !activeMap) return;
     const center = getVisibleMapCenter();
     const created: MapToken = {
       ...token,
@@ -498,6 +613,123 @@ export function InteractiveTacticalMap({
     await patchMap({ tokens: [...activeMap.tokens, created] }, { immediateServerSync: true });
     setSelectedTokenId(created.id);
     setSideTab('inspector');
+  }
+
+  async function handleToggleBroadcastMap(nextLive: boolean) {
+    if (!isGm || !activeMap || broadcastingBusy) return;
+    setBroadcastingBusy(true);
+    try {
+      await setLiveCampaignMapRemote({
+        campaignId,
+        mapId: activeMap.id,
+        isLive: nextLive,
+        gmToken,
+      });
+
+      const currentCamp = await db.campaigns.get(campaignId);
+      if (currentCamp) {
+        await db.campaigns.put({
+          ...currentCamp,
+          activeMapId: nextLive ? activeMap.id : currentCamp.activeMapId,
+          isMapLive: nextLive,
+          updatedAt: Date.now(),
+        });
+      }
+
+      const broadcastPayload = {
+        campaignId,
+        activeMapId: nextLive ? activeMap.id : null,
+        isMapLive: nextLive,
+      };
+      await broadcastToTable(campaignId, 'map:broadcast-changed', broadcastPayload);
+      if (roomCode) {
+        await broadcastToTable(roomCode, 'map:broadcast-changed', broadcastPayload);
+      }
+
+      if (nextLive) {
+        await upsertMapRemote(activeMap, undefined, gmToken);
+        const sanitized = sanitizeMapForPlayers({
+          ...activeMap,
+          imageBlobId: undefined,
+          fogMaskBlobId: undefined,
+        });
+        const mapPayload = {
+          campaignId,
+          map: sanitized,
+          showInitiativeBar: showInitiativeOnTv,
+        };
+        await broadcastToTable(campaignId, 'map:updated', mapPayload);
+        if (roomCode) {
+          await broadcastToTable(roomCode, 'map:updated', mapPayload);
+        }
+        broadcastMap(sanitized);
+        showMapNotice(
+          roomCode
+            ? `Transmitindo "${activeMap.name}" ao vivo para todos na mesa.`
+            : `"${activeMap.name}" definido como mapa ao vivo — aparecerá automaticamente ao abrir a sessão.`,
+        );
+      } else {
+        postTableMessage({ type: 'CAMPAIGN_DELETED', campaignId });
+        showMapNotice('Transmissão do mapa encerrada. Jogadores aguardam o próximo mapa.');
+      }
+    } catch (err) {
+      showMapNotice(
+        err instanceof Error ? err.message : 'Erro ao atualizar transmissão do mapa.',
+      );
+    } finally {
+      setBroadcastingBusy(false);
+    }
+  }
+
+  async function handleConfirmDeleteMap() {
+    if (!isGm || !activeMap || deletingMap) return;
+    setDeletingMap(true);
+    try {
+      const targetId = activeMap.id;
+      const targetName = activeMap.name;
+      const wasLive = isCurrentMapLive;
+
+      await deleteCampaignMapRemote({
+        campaignId,
+        mapId: targetId,
+        gmToken,
+      });
+
+      await db.maps.delete(targetId);
+      if (wasLive && campaign) {
+        await db.campaigns.put({
+          ...campaign,
+          activeMapId: null,
+          isMapLive: false,
+          updatedAt: Date.now(),
+        });
+      }
+
+      const remaining = (maps ?? []).filter((m) => m.id !== targetId);
+      setActiveMapId(remaining[0]?.id ?? null);
+      setSelectedTokenId(null);
+      setDeleteModalOpen(false);
+
+      const deletedPayload = { campaignId, mapId: targetId, wasLive };
+      await broadcastToTable(campaignId, 'map:deleted', deletedPayload);
+      if (roomCode) {
+        await broadcastToTable(roomCode, 'map:deleted', deletedPayload);
+      }
+      if (wasLive) {
+        const stopPayload = { campaignId, activeMapId: null, isMapLive: false };
+        await broadcastToTable(campaignId, 'map:broadcast-changed', stopPayload);
+        if (roomCode) {
+          await broadcastToTable(roomCode, 'map:broadcast-changed', stopPayload);
+        }
+        postTableMessage({ type: 'CAMPAIGN_DELETED', campaignId });
+      }
+
+      showMapNotice(`Mapa "${targetName}" apagado permanentemente.`);
+    } catch (err) {
+      showMapNotice(err instanceof Error ? err.message : 'Erro ao apagar mapa.');
+    } finally {
+      setDeletingMap(false);
+    }
   }
 
   async function handleFogCommit(blob: Blob, dataUrl: string) {
@@ -694,85 +926,148 @@ export function InteractiveTacticalMap({
     >
       {/* Barra Superior Compacta e Completa */}
       <div className="p-2 rounded-lg bg-surface border border-strong flex flex-wrap items-center justify-between gap-2 shrink-0">
-        {/* Seletor de Mapa + Upload */}
-        <div className="flex items-center gap-1.5">
-          <select
-            value={activeMap?.id ?? ''}
-            onChange={(e) => {
-              setActiveMapId(e.target.value);
-              const next = maps?.find((m) => m.id === e.target.value);
-              if (next) {
-                broadcastMap(next);
-                syncMapToServer(next, true);
-              }
-            }}
-            aria-label="Selecionar mapa da campanha"
-            className="h-8 rounded-md bg-inset border border-strong px-2.5 text-xs font-semibold text-ink max-w-[180px]"
-          >
-            {(maps ?? []).map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
+        {/* Esquerda: Seletor de Mapa + Novo Mapa + Apagar Mapa (Mestre) OU Nome do Mapa Ao Vivo (Jogador) */}
+        <div className="flex items-center gap-1.5 min-w-0">
+          {isGm ? (
+            <>
+              <select
+                value={activeMap?.id ?? ''}
+                onChange={(e) => {
+                  setActiveMapId(e.target.value);
+                  setSelectedTokenId(null);
+                }}
+                aria-label="Selecionar mapa da campanha"
+                className="h-8 rounded-md bg-inset border border-strong px-2.5 text-xs font-semibold text-ink max-w-[190px]"
+              >
+                {(maps ?? []).length === 0 ? (
+                  <option value="">Sem mapas</option>
+                ) : (
+                  (maps ?? []).map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.id === liveMapId ? `[Ao vivo] ${m.name}` : m.name}
+                    </option>
+                  ))
+                )}
+              </select>
 
-          <Button
-            variant="secondary"
-            size="sm"
-            icon={<ImagePlus className="w-3.5 h-3.5" />}
-            onClick={() => mapUploadRef.current?.click()}
-            title="Subir nova imagem de mapa (./data/uploads/maps/)"
-          >
-            <span className="hidden sm:inline">Novo Mapa</span>
-          </Button>
-          <input
-            ref={mapUploadRef}
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={handleUploadMap}
-          />
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<ImagePlus className="w-3.5 h-3.5" />}
+                onClick={() => mapUploadRef.current?.click()}
+                title="Subir nova imagem de mapa"
+              >
+                <span className="hidden sm:inline">Novo Mapa</span>
+              </Button>
+
+              <button
+                type="button"
+                disabled={!activeMap}
+                onClick={() => setDeleteModalOpen(true)}
+                title="Apagar mapa selecionado"
+                aria-label="Apagar mapa selecionado"
+                className="h-8 w-8 rounded-md border border-strong bg-inset text-ink-secondary hover:text-[#E88A87] hover:bg-crimson-soft hover:border-crimson disabled:opacity-40 flex items-center justify-center cursor-pointer transition-colors"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+
+              <input
+                ref={mapUploadRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/*"
+                className="hidden"
+                onChange={handleUploadMap}
+              />
+            </>
+          ) : (
+            <div className="flex items-center gap-2 px-2">
+              <Radio className="w-3.5 h-3.5 text-brass shrink-0" />
+              <span className="text-xs font-bold text-ink truncate max-w-[200px]">
+                {activeMap ? activeMap.name : 'Aguardando transmissão'}
+              </span>
+            </div>
+          )}
         </div>
 
-        {/* Ferramentas de Modo com Atalhos (V, H, R, F, D) */}
+        {/* Ferramentas de Modo (Jogador: apenas Selecionar, Mover e Régua) */}
         <div className="flex flex-wrap items-center gap-1 bg-inset p-1 rounded-md border border-subtle">
           {(
             [
-              { id: 'select', label: 'Selecionar', shortcut: 'V', icon: <MousePointer2 className="w-3.5 h-3.5" /> },
-              { id: 'pan', label: 'Mover', shortcut: 'H', icon: <Hand className="w-3.5 h-3.5" /> },
-              { id: 'ruler', label: 'Régua', shortcut: 'R', icon: <Ruler className="w-3.5 h-3.5" /> },
-              { id: 'fog-reveal', label: 'Revelar', shortcut: 'F', icon: <Eraser className="w-3.5 h-3.5" /> },
-              { id: 'fog-hide', label: 'Ocultar', shortcut: '', icon: <Paintbrush className="w-3.5 h-3.5" /> },
-              { id: 'draw', label: 'Desenho', shortcut: 'D', icon: <PenTool className="w-3.5 h-3.5" /> },
-            ] as { id: ToolMode; label: string; shortcut: string; icon: React.ReactNode }[]
-          ).map((item) => {
-            const active = tool === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  if ((item.id === 'fog-reveal' || item.id === 'fog-hide') && activeMap && !activeMap.fogEnabled) {
-                    void patchMap({ fogEnabled: true }, { immediateServerSync: true });
-                  }
-                  setTool(item.id);
-                }}
-                title={`${item.label}${item.shortcut ? ` (${item.shortcut})` : ''}`}
-                className={`h-7 px-2 rounded text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
-                  active ? 'bg-brass text-canvas' : 'text-ink-secondary hover:text-ink'
-                }`}
-              >
-                {item.icon}
-                <span className="hidden md:inline">{item.label}</span>
-              </button>
-            );
-          })}
+              { id: 'select', label: 'Selecionar', shortcut: 'V', gmOnly: false, icon: <MousePointer2 className="w-3.5 h-3.5" /> },
+              { id: 'pan', label: 'Mover', shortcut: 'H', gmOnly: false, icon: <Hand className="w-3.5 h-3.5" /> },
+              { id: 'ruler', label: 'Régua', shortcut: 'R', gmOnly: false, icon: <Ruler className="w-3.5 h-3.5" /> },
+              { id: 'fog-reveal', label: 'Revelar', shortcut: 'F', gmOnly: true, icon: <Eraser className="w-3.5 h-3.5" /> },
+              { id: 'fog-hide', label: 'Ocultar', shortcut: '', gmOnly: true, icon: <Paintbrush className="w-3.5 h-3.5" /> },
+              { id: 'draw', label: 'Desenho', shortcut: 'D', gmOnly: true, icon: <PenTool className="w-3.5 h-3.5" /> },
+            ] as { id: ToolMode; label: string; shortcut: string; gmOnly: boolean; icon: React.ReactNode }[]
+          )
+            .filter((item) => isGm || !item.gmOnly)
+            .map((item) => {
+              const active = tool === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    if ((item.id === 'fog-reveal' || item.id === 'fog-hide') && activeMap && !activeMap.fogEnabled) {
+                      void patchMap({ fogEnabled: true }, { immediateServerSync: true });
+                    }
+                    setTool(item.id);
+                  }}
+                  title={`${item.label}${item.shortcut ? ` (${item.shortcut})` : ''}`}
+                  className={`h-7 px-2 rounded text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                    active ? 'bg-brass text-canvas' : 'text-ink-secondary hover:text-ink'
+                  }`}
+                >
+                  {item.icon}
+                  <span className="hidden md:inline">{item.label}</span>
+                </button>
+              );
+            })}
         </div>
 
-        {/* Grade, Snap, Painel Lateral, Projetar /mesa e Expandir/Fechar */}
+        {/* Grade, Snap, Painel Lateral, Transmitir na Mesa, Projetar e Expandir/Fechar */}
         <div className="flex flex-wrap items-center gap-1.5">
-          {activeMap && (
+          {isGm && activeMap && (
             <>
+              {isCurrentMapLive ? (
+                <div className="inline-flex items-center gap-1">
+                  <span className="h-8 px-2.5 rounded-md bg-verdigris-soft border border-verdigris text-[#82C9A0] text-xs font-bold inline-flex items-center gap-1.5">
+                    <Radio className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Transmitindo</span>
+                  </span>
+                  <button
+                    type="button"
+                    disabled={broadcastingBusy}
+                    onClick={() => void handleToggleBroadcastMap(false)}
+                    title="Encerrar transmissão do mapa (sem apagar)"
+                    className="h-8 px-2 rounded-md border border-crimson bg-crimson-soft text-[#E88A87] hover:bg-crimson hover:text-ink text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-60"
+                  >
+                    {broadcastingBusy ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Square className="w-3 h-3" />
+                    )}
+                    <span className="hidden lg:inline">Parar</span>
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={broadcastingBusy}
+                  onClick={() => void handleToggleBroadcastMap(true)}
+                  title="Transmitir este mapa ao vivo para todos os jogadores na sessão e projeção"
+                  className="h-8 px-2.5 rounded-md bg-brass hover:bg-brass-hover text-canvas text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
+                >
+                  {broadcastingBusy ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Radio className="w-3.5 h-3.5" />
+                  )}
+                  <span className="hidden sm:inline">Transmitir na Mesa</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() =>
@@ -810,29 +1105,39 @@ export function InteractiveTacticalMap({
             </>
           )}
 
-          <button
-            type="button"
-            onClick={() => setSidePanelOpen((v) => !v)}
-            title={sidePanelOpen ? 'Recolher painel lateral' : 'Expandir painel lateral'}
-            className="h-8 px-2 rounded-md border border-strong bg-inset text-ink-secondary hover:text-ink inline-flex items-center gap-1 text-xs font-semibold cursor-pointer"
-          >
-            {sidePanelOpen ? (
-              <PanelRightClose className="w-3.5 h-3.5" />
-            ) : (
-              <PanelRightOpen className="w-3.5 h-3.5" />
-            )}
-            <span className="hidden lg:inline">Painel</span>
-          </button>
+          {isGm && (
+            <>
+              <button
+                type="button"
+                onClick={() => setSidePanelOpen((v) => !v)}
+                title={sidePanelOpen ? 'Recolher painel lateral' : 'Expandir painel lateral'}
+                className="h-8 px-2 rounded-md border border-strong bg-inset text-ink-secondary hover:text-ink inline-flex items-center gap-1 text-xs font-semibold cursor-pointer"
+              >
+                {sidePanelOpen ? (
+                  <PanelRightClose className="w-3.5 h-3.5" />
+                ) : (
+                  <PanelRightOpen className="w-3.5 h-3.5" />
+                )}
+                <span className="hidden lg:inline">Painel</span>
+              </button>
 
-          <Button
-            variant="secondary"
-            size="sm"
-            icon={<Monitor className="w-3.5 h-3.5 text-brass" />}
-            onClick={() => window.open('/mesa', 'mesaviva-tela-da-mesa', 'noopener,noreferrer')}
-            title="Abrir projeção limpa na Tela da Mesa (/mesa)"
-          >
-            <span className="hidden lg:inline">/mesa</span>
-          </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<Monitor className="w-3.5 h-3.5 text-brass" />}
+                onClick={() =>
+                  window.open(
+                    `/sala/${encodeURIComponent(campaignId)}/projecao`,
+                    `mesaviva-projecao-${campaignId}`,
+                    'noopener,noreferrer',
+                  )
+                }
+                title="Abrir projeção limpa da mesa"
+              >
+                <span className="hidden lg:inline">Projeção</span>
+              </Button>
+            </>
+          )}
 
           <Button
             variant={expanded ? 'danger' : 'primary'}
@@ -846,8 +1151,8 @@ export function InteractiveTacticalMap({
         </div>
       </div>
 
-      {/* Sub-barra contextual de Névoa ou Desenho */}
-      {activeMap && (isFogTool || tool === 'draw') && (
+      {/* Sub-barra contextual de Névoa ou Desenho (exclusivo do Mestre) */}
+      {isGm && activeMap && (isFogTool || tool === 'draw') && (
         <div className="px-3 py-2 rounded-md bg-surface border border-subtle flex flex-wrap items-center justify-between gap-3 text-xs text-ink-secondary shrink-0">
           {isFogTool ? (
             <div className="flex flex-wrap items-center gap-3">
@@ -952,6 +1257,34 @@ export function InteractiveTacticalMap({
                 : 'cursor-default'
           }`}
         >
+          {!activeMap && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center space-y-3">
+              <Radio className="w-8 h-8 text-brass" />
+              <div className="space-y-1 max-w-sm">
+                <p className="text-sm font-bold text-ink">
+                  {isGm
+                    ? 'Nenhum mapa criado nesta campanha'
+                    : 'Aguardando o Mestre transmitir o mapa da sessão'}
+                </p>
+                <p className="text-xs text-ink-secondary leading-relaxed">
+                  {isGm
+                    ? 'Clique em "Novo Mapa" acima para subir uma imagem de cenário e preparar tokens e névoa de guerra.'
+                    : 'Assim que o Mestre clicar em "Transmitir na Mesa", o mapa aparecerá aqui automaticamente em tempo real.'}
+                </p>
+              </div>
+              {isGm && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={<ImagePlus className="w-3.5 h-3.5" />}
+                  onClick={() => mapUploadRef.current?.click()}
+                >
+                  Novo Mapa
+                </Button>
+              )}
+            </div>
+          )}
+
           {activeMap && (
             <div
               style={{
@@ -1058,7 +1391,7 @@ export function InteractiveTacticalMap({
                 </svg>
               )}
 
-              {/* Camada de Tokens */}
+              {/* Camada de Tokens com Permissões Estritas */}
               <TokenLayer
                 tokens={activeMap.tokens}
                 gridSize={activeMap.gridSize}
@@ -1066,11 +1399,14 @@ export function InteractiveTacticalMap({
                 gridOffsetY={activeMap.gridOffsetY ?? 0}
                 snapToGrid={activeMap.snapToGrid ?? true}
                 scale={scale}
-                selectedTokenId={selectedTokenId}
+                selectedTokenId={isGm ? selectedTokenId : null}
                 activeTurnSourceId={activeTurnCombatant?.sourceId ?? null}
                 activeTurnName={activeTurnCombatant?.name ?? null}
                 interactive={tool === 'select' && !spacePressed}
+                isPlayerView={!isGm}
+                canControlTokenFn={(tok) => canControlToken(tok, mapSession)}
                 onSelectToken={(id) => {
+                  if (!isGm) return;
                   setSelectedTokenId(id);
                   if (id) {
                     setSidePanelOpen(true);
@@ -1080,14 +1416,14 @@ export function InteractiveTacticalMap({
                 onMoveToken={handleMoveToken}
               />
 
-              {/* Camada de Névoa de Guerra */}
+              {/* Camada de Névoa de Guerra (interativa apenas para o Mestre) */}
               <FogCanvas
                 ref={fogRef}
                 width={activeMap.width}
                 height={activeMap.height}
                 enabled={activeMap.fogEnabled}
                 fogMaskBlobId={activeMap.fogMaskBlobId}
-                interactive={isFogTool}
+                interactive={isGm && isFogTool}
                 brushMode={fogBrushMode}
                 brushRadius={brushRadius}
                 scale={scale}
@@ -1161,8 +1497,8 @@ export function InteractiveTacticalMap({
           </div>
         </div>
 
-        {/* Drawer Lateral Recolhível (Inspetor / Tokens / Grade) */}
-        {sidePanelOpen && (
+        {/* Drawer Lateral Recolhível (Exclusivo do Mestre: Inspetor / Tokens / Grade) */}
+        {isGm && sidePanelOpen && activeMap && (
           <aside className="w-[280px] shrink-0 rounded-lg bg-surface border border-strong flex flex-col overflow-hidden">
             {/* Abas do Drawer */}
             <div className="grid grid-cols-3 border-b border-subtle bg-inset text-[11px] font-bold">
@@ -1209,6 +1545,7 @@ export function InteractiveTacticalMap({
                                 label: ch.name.split(' ')[0],
                                 kind: 'player',
                                 sourceId: ch.id,
+                                ownerCharacterId: ch.id,
                                 size: ch.tokenSize ?? 'medium',
                                 borderColor: ch.avatarColor,
                                 avatarBlobId: ch.tokenBlobId ?? ch.avatarBlobId,
@@ -1356,6 +1693,32 @@ export function InteractiveTacticalMap({
                         value={selectedToken.label}
                         onChange={(e) => updateSelectedToken({ label: e.target.value })}
                       />
+
+                      {/* Dono do Token (para tokens de Jogador) */}
+                      {selectedToken.kind === 'player' && (
+                        <label className="block space-y-1">
+                          <span className="text-xs font-semibold text-ink-secondary">
+                            Personagem Dono (controle do jogador)
+                          </span>
+                          <select
+                            value={selectedToken.ownerCharacterId ?? selectedToken.sourceId ?? ''}
+                            onChange={(e) =>
+                              updateSelectedToken({
+                                ownerCharacterId: e.target.value || null,
+                                sourceId: e.target.value || undefined,
+                              })
+                            }
+                            className="w-full h-9 rounded-md bg-inset border border-strong px-2.5 text-xs text-ink"
+                          >
+                            <option value="">Somente Mestre</option>
+                            {(characters ?? []).map((ch) => (
+                              <option key={ch.id} value={ch.id}>
+                                {ch.name} ({ch.className} Nv. {ch.level})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
 
                       {/* PV Rápido (Mestre — nunca exibido em /mesa) */}
                       {selectedToken.kind !== 'player' && (
@@ -1701,6 +2064,71 @@ export function InteractiveTacticalMap({
           </aside>
         )}
       </div>
+
+      {/* Feedback visual rápido de transmissão/exclusão */}
+      {mapNotice && (
+        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-lg bg-surface border border-brass text-xs font-semibold text-ink shadow-lg">
+          {mapNotice}
+        </div>
+      )}
+
+      {/* Modal de Confirmação de Exclusão de Mapa (Exclusivo do Mestre) */}
+      {isGm && (
+        <Modal
+          open={deleteModalOpen}
+          onClose={() => {
+            if (!deletingMap) setDeleteModalOpen(false);
+          }}
+          title="Apagar Mapa"
+          subtitle="Esta ação remove o mapa e sua imagem permanentemente."
+          size="sm"
+        >
+          <div className="space-y-4">
+            <div className="p-3 rounded-md bg-inset border border-subtle space-y-1.5">
+              <div className="text-sm font-bold text-ink">{activeMap?.name}</div>
+              <p className="text-xs text-ink-secondary">
+                Tokens, grade, névoa de guerra e marcações deste mapa serão apagados.
+              </p>
+            </div>
+
+            {isCurrentMapLive && (
+              <div className="p-3 rounded-md bg-crimson-soft border border-crimson text-xs text-[#E88A87] flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>
+                  Este mapa está <strong>sendo transmitido ao vivo na sessão agora</strong>. Ao
+                  apagá-lo, todos os jogadores e a projeção sairão imediatamente deste mapa.
+                </span>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={deletingMap}
+                onClick={() => setDeleteModalOpen(false)}
+              >
+                Cancelar
+              </Button>
+              <Button
+                variant="danger"
+                size="sm"
+                disabled={deletingMap}
+                icon={
+                  deletingMap ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="w-3.5 h-3.5" />
+                  )
+                }
+                onClick={() => void handleConfirmDeleteMap()}
+              >
+                {deletingMap ? 'Apagando...' : 'Apagar Mapa'}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

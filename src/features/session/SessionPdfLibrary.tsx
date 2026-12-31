@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+﻿import { useEffect, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { BookOpen, FileUp, Loader2 } from 'lucide-react';
@@ -177,9 +177,9 @@ export function SessionPdfLibrary({
   return (
     <div className="space-y-3">
       {/* Barra superior de Livros da Sessão */}
-      <div className="p-3 rounded-lg bg-[#FFFFFF] border border-[#EAEAEA] flex flex-wrap items-center justify-between gap-3">
+      <div className="p-3 rounded-lg bg-surface border border-subtle flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#9B0059]">
+          <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-accent-text">
             <BookOpen className="w-4 h-4" /> Livros da Sessão ({pdfs.length})
           </span>
 
@@ -192,8 +192,8 @@ export function SessionPdfLibrary({
                   onClick={() => setSelectedPdfId(p.id)}
                   className={`px-2.5 py-1 rounded-md text-xs font-semibold border cursor-pointer transition-colors ${
                     activePdf?.id === p.id
-                      ? 'bg-[#FDF5F9] border-[#E0007A] text-[#9B0059]'
-                      : 'bg-[#FAFAFA] border-[#EAEAEA] text-[#333333] hover:border-[#C4C4C4]'
+                      ? 'bg-accent-soft border-accent text-accent-text'
+                      : 'bg-canvas border-subtle text-ink-secondary hover:border-strong'
                   }`}
                 >
                   {p.title}
@@ -207,7 +207,7 @@ export function SessionPdfLibrary({
           type="button"
           disabled={uploading}
           onClick={() => fileInputRef.current?.click()}
-          className="h-9 px-3.5 rounded-md bg-[#E0007A] hover:bg-[#C4006B] text-[#FFFFFF] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+          className="h-9 px-3.5 rounded-md bg-accent hover:bg-accent-hover text-accent-contrast text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
         >
           {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileUp className="w-4 h-4" />}
           <span>{uploading ? 'Enviando...' : 'Subir Livro PDF'}</span>
@@ -223,13 +223,13 @@ export function SessionPdfLibrary({
 
       {/* Leitor de PDF completo */}
       {loadingList ? (
-        <div className="py-16 text-center text-sm text-[#767676]">Carregando livros da sessão...</div>
+        <div className="py-16 text-center text-sm text-ink-muted">Carregando livros da sessão...</div>
       ) : !activePdf ? (
-        <div className="py-14 px-6 rounded-lg bg-[#FFFFFF] border border-dashed border-[#D8D8D8] text-center space-y-3">
-          <BookOpen className="w-8 h-8 text-[#E0007A] mx-auto" />
+        <div className="py-14 px-6 rounded-lg bg-surface border border-dashed border-strong text-center space-y-3">
+          <BookOpen className="w-8 h-8 text-accent mx-auto" />
           <div className="space-y-1">
-            <h3 className="text-base font-bold text-[#111111]">Nenhum livro PDF nesta sessão</h3>
-            <p className="text-xs text-[#767676]">
+            <h3 className="text-base font-bold text-ink">Nenhum livro PDF nesta sessão</h3>
+            <p className="text-xs text-ink-muted">
               Clique em <strong>Subir Livro PDF</strong> acima para compartilhar um livro de regras
               ou aventura com toda a mesa.
             </p>

@@ -10,11 +10,11 @@ interface BadgeProps {
 
 const variantMap: Record<BadgeVariant, string> = {
   neutral: 'bg-elevated text-ink-secondary border-strong',
-  gold: 'bg-brass-soft text-brass border-brass',
-  danger: 'bg-crimson-soft text-[#E88A87] border-crimson',
-  success: 'bg-verdigris-soft text-[#82C9A0] border-verdigris',
-  info: 'bg-mineral-soft text-[#8FB7D4] border-mineral',
-  copper: 'bg-copper-soft text-[#E59E6E] border-copper',
+  gold: 'bg-accent-soft text-accent-text border-accent-border',
+  danger: 'bg-crimson-soft text-[var(--danger-text)] border-crimson',
+  success: 'bg-verdigris-soft text-[var(--success-text)] border-verdigris',
+  info: 'bg-mineral-soft text-[var(--info-text)] border-mineral',
+  copper: 'bg-copper-soft text-[var(--warning-text)] border-copper',
 };
 
 export function Badge({ variant = 'neutral', className = '', children }: BadgeProps) {

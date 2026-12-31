@@ -1,74 +1,192 @@
 @import "tailwindcss";
 
 @theme {
-  /* Superfícies sólidas — Grimório Tático */
-  --color-canvas: #11100E;
-  --color-surface: #1A1815;
-  --color-elevated: #23201C;
-  --color-inset: #141210;
+  /* Superfícies semânticas automáticas (Claro: Branco + Vermelho | Escuro: Cinza Escuro + Azul) */
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-elevated: var(--bg-hover);
+  --color-inset: var(--bg-subtle);
 
-  /* Bordas táteis */
-  --color-subtle: #2D2924;
-  --color-strong: #423C34;
+  /* Bordas nítidas 1px */
+  --color-default: var(--border-default);
+  --color-subtle: var(--border-default);
+  --color-strong: var(--border-strong);
 
-  /* Tipografia (marfim e pergaminho seco) */
-  --color-ink: #F1ECE1;
-  --color-ink-secondary: #A69D8F;
-  --color-ink-muted: #70685D;
+  /* Tipografia semântica */
+  --color-ink: var(--text-primary);
+  --color-ink-secondary: var(--text-secondary);
+  --color-ink-muted: var(--text-muted);
 
-  /* Acentos sólidos semânticos */
-  --color-brass: #C99A3E;
-  --color-brass-hover: #DBA94A;
-  --color-brass-soft: #2A2316;
+  /* Acento principal (Vermelho no claro / Azul no escuro) */
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-border: var(--accent-border);
+  --color-accent-text: var(--accent-text);
+  --color-accent-contrast: var(--accent-contrast);
 
-  --color-crimson: #B83E3A;
-  --color-crimson-hover: #CC4B47;
-  --color-crimson-soft: #2B1716;
+  /* Mapeamento dos tokens legados para o design system unificado (zero cores fixas antigas) */
+  --color-brass: var(--accent);
+  --color-brass-hover: var(--accent-hover);
+  --color-brass-soft: var(--accent-soft);
 
-  --color-verdigris: #4B8A65;
-  --color-verdigris-hover: #589E75;
-  --color-verdigris-soft: #16251D;
+  --color-crimson: var(--danger);
+  --color-crimson-hover: var(--danger-hover);
+  --color-crimson-soft: var(--danger-soft);
 
-  --color-mineral: #4C738F;
-  --color-mineral-hover: #5C87A6;
-  --color-mineral-soft: #16212A;
+  --color-verdigris: var(--success);
+  --color-verdigris-hover: var(--success-hover);
+  --color-verdigris-soft: var(--success-soft);
 
-  --color-copper: #BD6D38;
-  --color-copper-hover: #CF7B44;
-  --color-copper-soft: #291C14;
+  --color-mineral: var(--info);
+  --color-mineral-hover: var(--info-hover);
+  --color-mineral-soft: var(--info-soft);
+
+  --color-copper: var(--warning);
+  --color-copper-hover: var(--warning-hover);
+  --color-copper-soft: var(--warning-soft);
 
   /* Tipografia 100% offline */
-  --font-display: "Fraunces", Georgia, Cambria, serif;
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 @layer base {
+  /* =========================================================================
+   * TEMA CLARO DO DISPOSITIVO — Branco + Vermelho (padrão :root)
+   * ========================================================================= */
   :root {
-    --bg-canvas: #11100E;
-    --bg-surface: #1A1815;
-    --bg-elevated: #23201C;
-    --bg-inset: #141210;
-    --border-subtle: #2D2924;
-    --border-strong: #423C34;
-    --text-primary: #F1ECE1;
-    --text-secondary: #A69D8F;
-    --text-muted: #70685D;
-    --accent-brass: #C99A3E;
-    --accent-crimson: #B83E3A;
-    --accent-verdigris: #4B8A65;
-    --accent-mineral: #4C738F;
-    --accent-copper: #BD6D38;
+    color-scheme: light;
+
+    --bg-canvas: #FFFFFF;
+    --bg-surface: #FFFFFF;
+    --bg-subtle: #F6F6F7;
+    --bg-hover: #EFEFF1;
+    --bg-elevated: #EFEFF1;
+    --bg-inset: #F6F6F7;
+
+    --border-default: #E4E4E7;
+    --border-subtle: #E4E4E7;
+    --border-strong: #D4D4D8;
+
+    --text-primary: #111113;
+    --text-secondary: #4B4B52;
+    --text-muted: #71717A;
+
+    --accent: #C81E1E;
+    --accent-hover: #9B1C1C;
+    --accent-soft: #FEF2F2;
+    --accent-border: #FECACA;
+    --accent-text: #991B1B;
+    --accent-contrast: #FFFFFF;
+
+    /* Estados auxiliares com alto contraste no tema claro */
+    --success: #15803D;
+    --success-hover: #166534;
+    --success-soft: #ECFDF3;
+    --success-text: #166534;
+
+    --warning: #B45309;
+    --warning-hover: #92400E;
+    --warning-soft: #FFFBEB;
+    --warning-text: #92400E;
+
+    --danger: #B91C1C;
+    --danger-hover: #991B1B;
+    --danger-soft: #FEF2F2;
+    --danger-text: #991B1B;
+
+    --info: #1D4ED8;
+    --info-hover: #1E40AF;
+    --info-soft: #EFF6FF;
+    --info-text: #1E40AF;
+
+    --scrollbar-thumb: #D4D4D8;
+    --scrollbar-thumb-hover: #A1A1AA;
+
     --safe-top: env(safe-area-inset-top, 0px);
     --safe-bottom: env(safe-area-inset-bottom, 0px);
     --safe-left: env(safe-area-inset-left, 0px);
     --safe-right: env(safe-area-inset-right, 0px);
+
+    /* Aliases da Sala da Mesa unificados */
+    --room-bg: var(--bg-canvas);
+    --room-surface: var(--bg-surface);
+    --room-elevated: var(--bg-subtle);
+    --room-border: var(--border-default);
+    --room-border-strong: var(--border-strong);
+    --room-text: var(--text-primary);
+    --room-text-muted: var(--text-secondary);
+    --room-accent: var(--accent);
+    --room-accent-hover: var(--accent-hover);
+    --room-accent-soft: var(--accent-soft);
+    --room-accent-contrast: var(--accent-contrast);
+    --room-success: var(--success);
+    --room-success-soft: var(--success-soft);
+    --room-danger: var(--danger);
+    --room-danger-soft: var(--danger-soft);
+  }
+
+  /* =========================================================================
+   * TEMA ESCURO DO DISPOSITIVO — Cinza Escuro + Azul (automático)
+   * ========================================================================= */
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+
+      --bg-canvas: #121417;
+      --bg-surface: #1A1D23;
+      --bg-subtle: #21252D;
+      --bg-hover: #282D37;
+      --bg-elevated: #282D37;
+      --bg-inset: #21252D;
+
+      --border-default: #2D333F;
+      --border-subtle: #2D333F;
+      --border-strong: #3B4252;
+
+      --text-primary: #F3F4F6;
+      --text-secondary: #B4BCC8;
+      --text-muted: #848D9C;
+
+      --accent: #2563EB;
+      --accent-hover: #1D4ED8;
+      --accent-soft: #172540;
+      --accent-border: #1E3A6E;
+      --accent-text: #93C5FD;
+      --accent-contrast: #FFFFFF;
+
+      /* Estados auxiliares com alto contraste no tema escuro */
+      --success: #22C55E;
+      --success-hover: #16A34A;
+      --success-soft: #12291D;
+      --success-text: #86EFAC;
+
+      --warning: #D97706;
+      --warning-hover: #B45309;
+      --warning-soft: #2B1F0F;
+      --warning-text: #FCD34D;
+
+      --danger: #DC2626;
+      --danger-hover: #B91C1C;
+      --danger-soft: #2D1618;
+      --danger-text: #FCA5A5;
+
+      --info: #3B82F6;
+      --info-hover: #2563EB;
+      --info-soft: #172540;
+      --info-text: #93C5FD;
+
+      --scrollbar-thumb: #3B4252;
+      --scrollbar-thumb-hover: #525C70;
+    }
   }
 
   * {
-    border-color: var(--border-subtle);
+    border-color: var(--border-default);
     scrollbar-width: thin;
-    scrollbar-color: #353029 transparent;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
   }
 
   html,
@@ -88,7 +206,7 @@
   h3,
   .font-editorial {
     font-family: var(--font-display);
-    letter-spacing: -0.015em;
+    letter-spacing: -0.02em;
   }
 
   /* Scrollbar sólida discreta (Windows/Edge/Chrome/Safari) */
@@ -100,11 +218,11 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: #353029;
+    background: var(--scrollbar-thumb);
     border-radius: 4px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #4A433A;
+    background: var(--scrollbar-thumb-hover);
   }
 }
 
@@ -123,7 +241,6 @@
     opacity: 1 !important;
   }
 
-  /* Área de toque confortável em botões de ação e controles compactos */
   .touch-target {
     min-height: 40px;
     min-width: 40px;
@@ -159,17 +276,17 @@
 
 .surface-card {
   background-color: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-default);
 }
 
 .surface-elevated {
-  background-color: var(--bg-elevated);
+  background-color: var(--bg-hover);
   border: 1px solid var(--border-strong);
 }
 
 .surface-inset {
-  background-color: var(--bg-inset);
-  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-default);
 }
 
 .tabular-stat {

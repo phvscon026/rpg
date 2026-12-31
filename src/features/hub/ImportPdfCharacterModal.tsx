@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+﻿import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -146,16 +146,16 @@ export function ImportPdfCharacterModal({
       onClick={creating ? undefined : onClose}
     >
       <div
-        className="w-full max-w-xl rounded-lg bg-[#FFFFFF] border border-[#EAEAEA] text-[#111111] shadow-xl overflow-hidden max-h-[92vh] flex flex-col"
+        className="w-full max-w-xl rounded-lg bg-surface border border-subtle text-ink shadow-xl overflow-hidden max-h-[92vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Cabeçalho */}
-        <div className="px-6 py-4 border-b border-[#EAEAEA] flex items-center justify-between gap-3">
+        <div className="px-6 py-4 border-b border-subtle flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg font-extrabold text-[#111111]">
+            <h2 className="text-lg font-extrabold text-ink">
               Subir Ficha em PDF (D&amp;D 5e)
             </h2>
-            <p className="text-xs text-[#767676]">
+            <p className="text-xs text-ink-muted">
               Leitura 100% local de campos AcroForm e texto para gerar uma ficha editável completa.
             </p>
           </div>
@@ -164,7 +164,7 @@ export function ImportPdfCharacterModal({
             disabled={creating}
             onClick={onClose}
             aria-label="Fechar importação"
-            className="p-1.5 rounded-md text-[#767676] hover:text-[#111111] hover:bg-[#F5F5F5] cursor-pointer"
+            className="p-1.5 rounded-md text-ink-muted hover:text-ink hover:bg-inset cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -194,32 +194,32 @@ export function ImportPdfCharacterModal({
                 }}
                 className={`p-10 rounded-lg border-2 border-dashed text-center flex flex-col items-center justify-center gap-3 cursor-pointer transition-colors ${
                   dragging
-                    ? 'border-[#E0007A] bg-[#FDF5F9]'
-                    : 'border-[#C4C4C4] bg-[#FAFAFA] hover:border-[#E0007A] hover:bg-[#FDF5F9]/50'
+                    ? 'border-accent bg-accent-soft'
+                    : 'border-strong bg-canvas hover:border-accent hover:bg-accent-soft/50'
                 }`}
               >
                 {parsing ? (
                   <>
-                    <Loader2 className="w-8 h-8 text-[#E0007A] animate-spin" />
+                    <Loader2 className="w-8 h-8 text-accent animate-spin" />
                     <div className="space-y-1">
-                      <p className="text-sm font-bold text-[#111111]">
+                      <p className="text-sm font-bold text-ink">
                         Analisando ficha PDF localmente...
                       </p>
-                      <p className="text-xs text-[#767676]">
+                      <p className="text-xs text-ink-muted">
                         Extraindo campos AcroForm, atributos, combate e perícias.
                       </p>
                     </div>
                   </>
                 ) : (
                   <>
-                    <div className="w-12 h-12 rounded-lg bg-[#FDF5F9] border border-[#EEDCE6] text-[#E0007A] flex items-center justify-center">
+                    <div className="w-12 h-12 rounded-lg bg-accent-soft border border-accent-border text-accent flex items-center justify-center">
                       <FileUp className="w-6 h-6" />
                     </div>
                     <div className="space-y-1">
-                      <p className="text-sm font-bold text-[#111111]">
+                      <p className="text-sm font-bold text-ink">
                         Clique para escolher ou arraste seu arquivo .pdf aqui
                       </p>
-                      <p className="text-xs text-[#767676]">
+                      <p className="text-xs text-ink-muted">
                         Suporta fichas editáveis (AcroForm PT-BR/EN) e PDFs comuns com extração de
                         texto.
                       </p>
@@ -247,14 +247,14 @@ export function ImportPdfCharacterModal({
                 className={`p-3.5 rounded-md border flex items-start justify-between gap-3 ${
                   importResult.mode === 'acroform'
                     ? 'bg-[#EEF8F2] border-[#2E9E5B]/50 text-[#1B5E38]'
-                    : 'bg-[#FDF5F9] border-[#EEDCE6] text-[#7A0045]'
+                    : 'bg-accent-soft border-accent-border text-[#7A0045]'
                 }`}
               >
                 <div className="flex items-start gap-2.5">
                   {importResult.mode === 'acroform' ? (
                     <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-[#2E9E5B]" />
                   ) : (
-                    <Sparkles className="w-4 h-4 mt-0.5 shrink-0 text-[#E0007A]" />
+                    <Sparkles className="w-4 h-4 mt-0.5 shrink-0 text-accent" />
                   )}
                   <div className="space-y-0.5 text-xs">
                     <div className="font-bold">
@@ -289,7 +289,7 @@ export function ImportPdfCharacterModal({
               {/* Revisão Rápida: Identificação */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="space-y-1 sm:col-span-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#767676]">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
                     Nome do Personagem
                   </span>
                   <input
@@ -297,36 +297,36 @@ export function ImportPdfCharacterModal({
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    className="w-full h-9 px-3 rounded-md border border-[#C4C4C4] text-sm font-bold text-[#111111] focus:outline-none focus:border-[#E0007A]"
+                    className="w-full h-9 px-3 rounded-md border border-strong text-sm font-bold text-ink focus:outline-none focus:border-accent"
                   />
                 </label>
 
                 <label className="space-y-1">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#767676]">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
                     Raça / Espécie
                   </span>
                   <input
                     type="text"
                     value={race}
                     onChange={(e) => setRace(e.target.value)}
-                    className="w-full h-9 px-3 rounded-md border border-[#C4C4C4] text-sm text-[#111111] focus:outline-none focus:border-[#E0007A]"
+                    className="w-full h-9 px-3 rounded-md border border-strong text-sm text-ink focus:outline-none focus:border-accent"
                   />
                 </label>
 
                 <div className="grid grid-cols-[1fr_72px] gap-2">
                   <label className="space-y-1">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#767676]">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
                       Classe
                     </span>
                     <input
                       type="text"
                       value={className}
                       onChange={(e) => setClassName(e.target.value)}
-                      className="w-full h-9 px-3 rounded-md border border-[#C4C4C4] text-sm text-[#111111] focus:outline-none focus:border-[#E0007A]"
+                      className="w-full h-9 px-3 rounded-md border border-strong text-sm text-ink focus:outline-none focus:border-accent"
                     />
                   </label>
                   <label className="space-y-1">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#767676]">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
                       Nível
                     </span>
                     <input
@@ -335,7 +335,7 @@ export function ImportPdfCharacterModal({
                       max={20}
                       value={level}
                       onChange={(e) => setLevel(Math.max(1, Math.min(20, parseInt(e.target.value, 10) || 1)))}
-                      className="w-full h-9 px-2 rounded-md border border-[#C4C4C4] text-sm font-bold text-center tabular-stat focus:outline-none focus:border-[#E0007A]"
+                      className="w-full h-9 px-2 rounded-md border border-strong text-sm font-bold text-center tabular-stat focus:outline-none focus:border-accent"
                     />
                   </label>
                 </div>
@@ -344,7 +344,7 @@ export function ImportPdfCharacterModal({
               {/* Combate Rápido */}
               <div className="grid grid-cols-3 gap-3">
                 <label className="space-y-1">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#767676]">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
                     CA
                   </span>
                   <input
@@ -353,11 +353,11 @@ export function ImportPdfCharacterModal({
                     max={40}
                     value={armorClass}
                     onChange={(e) => setArmorClass(parseInt(e.target.value, 10) || 10)}
-                    className="w-full h-9 px-3 rounded-md border border-[#C4C4C4] text-sm font-bold text-center tabular-stat focus:outline-none focus:border-[#E0007A]"
+                    className="w-full h-9 px-3 rounded-md border border-strong text-sm font-bold text-center tabular-stat focus:outline-none focus:border-accent"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#767676]">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
                     PV Máximo
                   </span>
                   <input
@@ -369,11 +369,11 @@ export function ImportPdfCharacterModal({
                       setHpMax(next);
                       if (hpCurrent > next) setHpCurrent(next);
                     }}
-                    className="w-full h-9 px-3 rounded-md border border-[#C4C4C4] text-sm font-bold text-center tabular-stat focus:outline-none focus:border-[#E0007A]"
+                    className="w-full h-9 px-3 rounded-md border border-strong text-sm font-bold text-center tabular-stat focus:outline-none focus:border-accent"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#767676]">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
                     PV Atual
                   </span>
                   <input
@@ -381,23 +381,23 @@ export function ImportPdfCharacterModal({
                     min={0}
                     value={hpCurrent}
                     onChange={(e) => setHpCurrent(Math.max(0, parseInt(e.target.value, 10) || 0))}
-                    className="w-full h-9 px-3 rounded-md border border-[#C4C4C4] text-sm font-bold text-center tabular-stat focus:outline-none focus:border-[#E0007A]"
+                    className="w-full h-9 px-3 rounded-md border border-strong text-sm font-bold text-center tabular-stat focus:outline-none focus:border-accent"
                   />
                 </label>
               </div>
 
               {/* 6 Atributos */}
               <div className="space-y-1.5">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#767676] block">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted block">
                   Atributos
                 </span>
                 <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
                   {ABILITY_ORDER.map((ab) => (
                     <label
                       key={ab}
-                      className="p-2 rounded-md bg-[#FAFAFA] border border-[#EAEAEA] flex flex-col items-center gap-1"
+                      className="p-2 rounded-md bg-canvas border border-subtle flex flex-col items-center gap-1"
                     >
-                      <span className="text-[10px] font-extrabold text-[#9B0059]">
+                      <span className="text-[10px] font-extrabold text-accent-text">
                         {ABILITY_LABELS[ab].short}
                       </span>
                       <input
@@ -411,9 +411,9 @@ export function ImportPdfCharacterModal({
                             [ab]: Math.max(1, Math.min(30, parseInt(e.target.value, 10) || 10)),
                           }))
                         }
-                        className="w-12 h-7 rounded border border-[#C4C4C4] bg-[#FFFFFF] text-center text-xs font-bold tabular-stat focus:outline-none focus:border-[#E0007A]"
+                        className="w-12 h-7 rounded border border-strong bg-surface text-center text-xs font-bold tabular-stat focus:outline-none focus:border-accent"
                       />
-                      <span className="text-[11px] font-semibold text-[#767676] tabular-stat">
+                      <span className="text-[11px] font-semibold text-ink-muted tabular-stat">
                         {formatModifier(getAbilityModifier(abilities[ab]))}
                       </span>
                     </label>
@@ -422,12 +422,12 @@ export function ImportPdfCharacterModal({
               </div>
 
               {/* Checkbox manter PDF anexado */}
-              <label className="flex items-center gap-2.5 p-3 rounded-md bg-[#FAFAFA] border border-[#EAEAEA] text-xs font-semibold text-[#333333] cursor-pointer">
+              <label className="flex items-center gap-2.5 p-3 rounded-md bg-canvas border border-subtle text-xs font-semibold text-ink-secondary cursor-pointer">
                 <input
                   type="checkbox"
                   checked={keepPdfAttached}
                   onChange={(e) => setKeepPdfAttached(e.target.checked)}
-                  className="accent-[#E0007A] w-4 h-4 shrink-0"
+                  className="accent-accent w-4 h-4 shrink-0"
                 />
                 <span>
                   Manter o arquivo PDF original anexado à ficha (disponível na aba PDF Anexado)
@@ -437,7 +437,7 @@ export function ImportPdfCharacterModal({
           )}
 
           {error && (
-            <div className="p-3 rounded-md bg-[#FDF2F2] border border-[#D93025] text-xs text-[#9B1C1C] flex items-center gap-2">
+            <div className="p-3 rounded-md bg-crimson-soft border border-crimson text-xs text-[var(--danger-text)] flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>{error}</span>
             </div>
@@ -445,12 +445,12 @@ export function ImportPdfCharacterModal({
         </div>
 
         {/* Rodapé */}
-        <div className="px-6 py-3.5 border-t border-[#EAEAEA] bg-[#FAFAFA] flex items-center justify-end gap-2">
+        <div className="px-6 py-3.5 border-t border-subtle bg-canvas flex items-center justify-end gap-2">
           <button
             type="button"
             disabled={creating}
             onClick={onClose}
-            className="h-9 px-4 rounded-md border border-[#C4C4C4] bg-[#FFFFFF] hover:bg-[#F5F5F5] text-xs font-semibold text-[#333333] cursor-pointer"
+            className="h-9 px-4 rounded-md border border-strong bg-surface hover:bg-inset text-xs font-semibold text-ink-secondary cursor-pointer"
           >
             Cancelar
           </button>
@@ -460,7 +460,7 @@ export function ImportPdfCharacterModal({
               type="submit"
               form="pdf-import-review-form"
               disabled={creating}
-              className="h-9 px-4 rounded-md bg-[#E0007A] hover:bg-[#C4006B] text-[#FFFFFF] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              className="h-9 px-4 rounded-md bg-accent hover:bg-accent-hover text-accent-contrast text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
               {creating ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
