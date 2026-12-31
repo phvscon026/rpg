@@ -10,6 +10,7 @@ import { BookmarkPanel } from './BookmarkPanel';
 
 interface PdfLibraryProps {
   campaignId: string;
+  heightClassName?: string;
 }
 
 interface OpenPdfTab {
@@ -17,7 +18,7 @@ interface OpenPdfTab {
   page: number;
 }
 
-export function PdfLibrary({ campaignId }: PdfLibraryProps) {
+export function PdfLibrary({ campaignId, heightClassName }: PdfLibraryProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [openTabs, setOpenTabs] = useState<OpenPdfTab[]>([]);
   const [activeBookId, setActiveBookId] = useState<string | null>(null);
@@ -110,7 +111,11 @@ export function PdfLibrary({ campaignId }: PdfLibraryProps) {
   const activeBook = books?.find((b) => b.id === activeTab?.bookId) ?? null;
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-4 h-[calc(100dvh-140px)] min-h-[540px]">
+    <div
+      className={`grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-4 ${
+        heightClassName ?? 'h-[calc(100dvh-140px)] min-h-[540px]'
+      }`}
+    >
       <Card className="flex flex-col overflow-hidden">
         <div className="p-3 border-b border-subtle flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">

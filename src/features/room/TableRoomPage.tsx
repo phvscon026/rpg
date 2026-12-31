@@ -1057,16 +1057,11 @@ export function TableRoomPage() {
         )}
 
         {isGm && gmTab === 'books' && (
-          <div className="space-y-4">
-            <SessionPdfLibrary
-              roomCode={room.roomCode}
+          <div className="rounded-lg bg-[#11100E] text-[#F1ECE1] p-3">
+            <PdfLibrary
               campaignId={room.campaign.id}
-              uploaderName="Mestre"
-              onNotify={showToast}
+              heightClassName="h-[calc(100dvh-176px)] min-h-[520px]"
             />
-            <div className="rounded-lg bg-[#11100E] text-[#F1ECE1] p-3">
-              <PdfLibrary campaignId={room.campaign.id} />
-            </div>
           </div>
         )}
 
