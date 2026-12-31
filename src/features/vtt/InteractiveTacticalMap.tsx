@@ -1,5 +1,6 @@
 import { generateUUID } from '../../utils/uuid';
 import { assetUrl } from '../../utils/api';
+import { computeNormalizedWheelZoomFactor } from '../../utils/platform';
 import { broadcastToTable } from '../../services/supabase/realtime';
 import { uploadAsset } from '../../services/supabase/storage';
 import { upsertMapRemote } from '../../services/supabase/sync';
@@ -311,7 +312,7 @@ export function InteractiveTacticalMap({
 
       const curScale = scaleRef.current;
       const curPan = panRef.current;
-      const zoomFactor = e.deltaY < 0 ? 1.12 : 0.89;
+      const zoomFactor = computeNormalizedWheelZoomFactor(e);
       const nextScale = Math.max(
         MIN_SCALE,
         Math.min(MAX_SCALE, Number((curScale * zoomFactor).toFixed(3))),
@@ -625,10 +626,24 @@ export function InteractiveTacticalMap({
   }
 
   function handleViewportPointerUp(e: React.PointerEvent<HTMLDivElement>) {
+    const wasPinching = pinchRef.current !== null;
     pointersRef.current.delete(e.pointerId);
     if (pointersRef.current.size < 2) {
       pinchRef.current = null;
     }
+
+    // Transição limpa de pinça (2 dedos) -> pan (1 dedo) sem teletransportar o mapa
+    if (wasPinching && pointersRef.current.size === 1 && (tool === 'pan' || tool === 'select')) {
+      const remaining = Array.from(pointersRef.current.values())[0];
+      panDragRef.current = {
+        startClientX: remaining.x,
+        startClientY: remaining.y,
+        origX: panRef.current.x,
+        origY: panRef.current.y,
+      };
+      return;
+    }
+
     panDragRef.current = null;
 
     if (tool === 'ruler') {
@@ -673,8 +688,8 @@ export function InteractiveTacticalMap({
     <div
       className={
         expanded
-          ? 'fixed inset-0 z-50 bg-[#0D0C0B] text-ink flex flex-col p-2.5 gap-2.5'
-          : 'flex flex-col gap-2.5 h-[calc(100vh-140px)] min-h-[560px] text-ink'
+          ? 'fixed inset-0 z-50 h-dvh w-screen bg-[#0D0C0B] text-ink flex flex-col safe-inset-padding gap-2.5 overscroll-none'
+          : 'flex flex-col gap-2.5 h-[calc(100dvh-140px)] min-h-[520px] text-ink'
       }
     >
       {/* Barra Superior Compacta e Completa */}
@@ -929,7 +944,7 @@ export function InteractiveTacticalMap({
           onPointerMove={handleViewportPointerMove}
           onPointerUp={handleViewportPointerUp}
           onPointerCancel={handleViewportPointerUp}
-          className={`relative flex-1 rounded-lg overflow-hidden bg-[#11100E] border border-strong select-none touch-none ${
+          className={`relative flex-1 rounded-lg overflow-hidden bg-[#11100E] border border-strong tactical-surface ${
             spacePressed || tool === 'pan'
               ? 'cursor-grab active:cursor-grabbing'
               : tool === 'ruler' || tool === 'draw'

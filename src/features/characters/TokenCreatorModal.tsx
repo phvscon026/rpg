@@ -289,7 +289,7 @@ export function TokenCreatorModal({
       onClick={saving ? undefined : onClose}
     >
       <div
-        className="w-full max-w-2xl rounded-lg bg-[#FFFFFF] border border-[#EAEAEA] text-[#111111] shadow-xl overflow-hidden max-h-[92vh] flex flex-col"
+        className="w-full max-w-2xl rounded-lg bg-[#FFFFFF] border border-[#EAEAEA] text-[#111111] shadow-xl overflow-hidden max-h-[90dvh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

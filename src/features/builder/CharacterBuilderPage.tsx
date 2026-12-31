@@ -311,7 +311,7 @@ export function CharacterBuilderPage() {
   const currentStepMeta = STEPS.find((s) => s.id === step)!;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#0A0A0B] text-[#F2F2F2]">
+    <div className="min-h-dvh flex flex-col bg-[#0A0A0B] text-[#F2F2F2]">
       {/* Header Branco Compacto Recolhível — fiel à referência */}
       <div className="relative bg-[#FFFFFF] text-[#111111] border-b border-[#EAEAEA] shrink-0">
         {topHeaderOpen && (

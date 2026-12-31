@@ -238,6 +238,32 @@ export function subscribeTableChannel(params: {
   let isSubscribed = false;
   let pendingPresence: TablePresencePayload | null = params.initialPresence ?? null;
 
+  async function reassertPresenceAndStatus() {
+    if (!pendingPresence) return;
+    if (isSubscribed) {
+      await channel.track(pendingPresence).catch(() => {});
+      params.handlers.onStatusChange?.(true);
+    }
+  }
+
+  function handleResume() {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    void reassertPresenceAndStatus();
+  }
+
+  function handlePageHide() {
+    if (isSubscribed) {
+      void channel.untrack().catch(() => {});
+    }
+  }
+
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleResume);
+    window.addEventListener('pageshow', handleResume);
+    window.addEventListener('online', handleResume);
+    window.addEventListener('pagehide', handlePageHide);
+  }
+
   channel.subscribe(async (status) => {
     if (status === 'SUBSCRIBED') {
       isSubscribed = true;
@@ -277,6 +303,12 @@ export function subscribeTableChannel(params: {
     },
     async unsubscribe() {
       pendingPresence = null;
+      if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleResume);
+        window.removeEventListener('pageshow', handleResume);
+        window.removeEventListener('online', handleResume);
+        window.removeEventListener('pagehide', handlePageHide);
+      }
       try {
         if (isSubscribed) {
           await channel.untrack().catch(() => {});

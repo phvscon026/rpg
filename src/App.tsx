@@ -69,7 +69,7 @@ export function App() {
 
   if (!ready) {
     return (
-      <div className="min-h-screen bg-canvas text-ink-secondary flex items-center justify-center">
+      <div className="min-h-dvh bg-canvas text-ink-secondary flex items-center justify-center">
         <div className="text-sm tracking-wide font-editorial">Preparando a mesa...</div>
       </div>
     );

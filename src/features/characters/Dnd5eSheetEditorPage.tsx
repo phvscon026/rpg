@@ -221,7 +221,7 @@ export function Dnd5eSheetEditorPage() {
 
   if (!character) {
     return (
-      <div className="min-h-screen bg-[#FFFFFF] text-[#767676] flex items-center justify-center text-sm">
+      <div className="min-h-dvh bg-[#FFFFFF] text-[#767676] flex items-center justify-center text-sm">
         Carregando ficha D&amp;D 5e...
       </div>
     );
@@ -266,7 +266,7 @@ export function Dnd5eSheetEditorPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#FAFAFA] text-[#111111] flex flex-col">
+    <div className="min-h-dvh bg-[#FAFAFA] text-[#111111] flex flex-col">
       {/* Barra Superior Fixa — Design Editorial Claro MesaViva */}
       <header className="sticky top-0 z-30 bg-[#FFFFFF] border-b border-[#EAEAEA]">
         <div className="max-w-[1280px] mx-auto px-4 sm:px-6 min-h-16 py-2 flex flex-wrap items-center justify-between gap-3">

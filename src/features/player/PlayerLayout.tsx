@@ -44,6 +44,7 @@ import {
 } from '../../services/supabase/realtime';
 import { joinTableSession } from '../../services/supabase/sessions';
 import { useSessionStore } from '../../stores/useSessionStore';
+import { formatShortcutHint } from '../../utils/platform';
 import {
   Badge,
   Button,
@@ -599,10 +600,13 @@ export function PlayerLayout() {
     setRoomModalOpen(false);
   }
 
+  const saveShortcut = formatShortcutHint('s');
+  const saveShortcutSuffix = saveShortcut ? ` (${saveShortcut})` : '';
+
   return (
-    <div className="min-h-screen bg-canvas text-ink flex flex-col pb-20 md:pb-6">
+    <div className="min-h-dvh bg-canvas text-ink flex flex-col pb-24 md:pb-6">
       {/* Top Bar */}
-      <header className="sticky top-0 z-20 border-b border-subtle bg-surface">
+      <header className="sticky top-0 z-20 border-b border-subtle bg-surface safe-pt">
         <div className="max-w-4xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <button
@@ -686,10 +690,10 @@ export function PlayerLayout() {
                   isSaving
                     ? 'Salvando ficha...'
                     : saveStatus === 'error'
-                      ? 'Erro ao salvar — clique para tentar novamente (Ctrl+S)'
+                      ? `Erro ao salvar — clique para tentar novamente${saveShortcutSuffix}`
                       : hasUnsavedChanges
-                        ? 'Há alterações pendentes — clique para salvar (Ctrl+S)'
-                        : 'Forçar salvamento e sincronização da ficha (Ctrl+S)'
+                        ? `Há alterações pendentes — clique para salvar${saveShortcutSuffix}`
+                        : `Forçar salvamento e sincronização da ficha${saveShortcutSuffix}`
                 }
                 className={`h-8 px-2.5 rounded-md border inline-flex items-center gap-1.5 text-xs font-semibold shrink-0 cursor-pointer transition-colors disabled:opacity-60 disabled:pointer-events-none ${
                   isSaving
@@ -857,7 +861,7 @@ export function PlayerLayout() {
       />
 
       {/* Bottom Navigation (Mobile) com 4 itens: Ficha | PDF | Notas | Dados */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-subtle bg-surface">
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-subtle bg-surface safe-pb">
         <div className="grid grid-cols-4 h-16 max-w-lg mx-auto">
           {(
             [

@@ -85,9 +85,9 @@ export function AuthPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#FFFFFF] text-[#111111] flex flex-col">
+    <div className="min-h-dvh bg-[#FFFFFF] text-[#111111] flex flex-col">
       {/* Barra superior limpa */}
-      <header className="h-16 border-b border-[#EAEAEA] px-4 sm:px-6 flex items-center justify-between">
+      <header className="min-h-16 safe-pt border-b border-[#EAEAEA] px-4 sm:px-6 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <span className="w-8 h-8 rounded-md bg-[#9B0059] text-[#FFFFFF] flex items-center justify-center relative">
             <Hexagon className="w-5 h-5 stroke-[2]" />

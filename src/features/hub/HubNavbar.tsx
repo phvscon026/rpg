@@ -56,7 +56,7 @@ export function HubNavbar({
   }
 
   return (
-    <header className="sticky top-0 z-30 bg-[#FFFFFF] border-b border-[#EAEAEA] text-[#111111]">
+    <header className="sticky top-0 z-30 bg-[#FFFFFF] border-b border-[#EAEAEA] text-[#111111] safe-pt">
       <div className="max-w-[1280px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
         {/* Esquerda: Logo + Navegação principal em magenta/vinho (#9B0059) */}
         <div className="flex items-center gap-6 min-w-0">

@@ -71,7 +71,7 @@ export function Modal({
           initial="initial"
           animate="animate"
           exit="exit"
-          className={`fixed inset-0 z-50 flex items-center justify-center p-4 ${t.backdrop}`}
+          className={`fixed inset-0 z-50 flex items-center justify-center p-4 safe-inset-padding overscroll-contain ${t.backdrop}`}
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) onClose();
           }}
@@ -82,9 +82,9 @@ export function Modal({
             initial="initial"
             animate="animate"
             exit="exit"
-            className={`w-full ${sizeMap[size]} rounded-lg border overflow-hidden flex flex-col max-h-[90vh] ${t.panel}`}
+            className={`w-full ${sizeMap[size]} rounded-lg border overflow-hidden flex flex-col max-h-[90dvh] ${t.panel}`}
           >
-            <div className={`flex items-start justify-between gap-4 px-5 py-4 border-b ${t.header}`}>
+            <div className={`flex items-start justify-between gap-4 px-5 py-4 border-b shrink-0 ${t.header}`}>
               <div>
                 <h2 className={`text-lg font-bold font-editorial ${t.title}`}>{title}</h2>
                 {subtitle && <p className={`text-xs mt-0.5 ${t.subtitle}`}>{subtitle}</p>}
@@ -93,12 +93,12 @@ export function Modal({
                 type="button"
                 onClick={onClose}
                 aria-label="Fechar"
-                className={`p-1.5 rounded-md cursor-pointer transition-colors ${t.close}`}
+                className={`p-1.5 rounded-md cursor-pointer transition-colors touch-target flex items-center justify-center ${t.close}`}
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-5 overflow-y-auto">{children}</div>
+            <div className="p-5 overflow-y-auto overscroll-contain">{children}</div>
           </motion.div>
         </motion.div>
       )}

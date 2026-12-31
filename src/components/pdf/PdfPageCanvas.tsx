@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import type { PageViewport, PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
+import { getSafeCanvasDpr } from '../../utils/platform';
 import type { PdfRotation } from './pdfViewerTypes';
 
 export interface RenderedPageContext {
@@ -48,7 +49,14 @@ export function PdfPageCanvas({
   const [renderedCtx, setRenderedCtx] = useState<RenderedPageContext | null>(null);
 
   useEffect(() => {
-    if (!isVisible) return;
+    if (!isVisible) {
+      // Libera memória de GPU do canvas fora da tela (crítico para Safari iOS em PDFs grandes)
+      if (canvasRef.current) {
+        canvasRef.current.width = 0;
+        canvasRef.current.height = 0;
+      }
+      return;
+    }
     let cancelled = false;
     let renderTask: pdfjsLib.RenderTask | null = null;
 
@@ -60,10 +68,10 @@ export function PdfPageCanvas({
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
 
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const viewport = pdfPage.getViewport({ scale, rotation });
         const width = Math.floor(viewport.width);
         const height = Math.floor(viewport.height);
+        const dpr = getSafeCanvasDpr(width, height);
 
         canvas.width = Math.floor(viewport.width * dpr);
         canvas.height = Math.floor(viewport.height * dpr);

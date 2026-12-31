@@ -6,6 +6,7 @@ import { useBlobUrl } from '../../lib/useBlobUrl';
 import { subscribeTableChannel } from '../../services/supabase/realtime';
 import { useSessionStore } from '../../stores/useSessionStore';
 import { assetUrl } from '../../utils/api';
+import { toggleNativeFullscreenSafely } from '../../utils/platform';
 import type { CombatSession, TacticalMapData } from '../../types';
 import { FogCanvas } from './FogCanvas';
 import { TokenLayer } from './TokenLayer';
@@ -158,11 +159,7 @@ export function TableScreenPage() {
   }, [map?.width, map?.height]);
 
   function toggleFullscreen() {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen?.().catch(() => {});
-    } else {
-      document.exitFullscreen?.().catch(() => {});
-    }
+    void toggleNativeFullscreenSafely(document.documentElement);
   }
 
   const visibleCombatants = (combat?.combatants ?? []).filter((c) => !c.hidden);

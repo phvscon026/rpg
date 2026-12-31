@@ -262,7 +262,7 @@ export function HomePage() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FFFFFF] text-[#111111]">
+    <div className="min-h-dvh flex flex-col bg-[#FFFFFF] text-[#111111]">
       <HubNavbar
         activeView={activeView}
         isGm={isGm}

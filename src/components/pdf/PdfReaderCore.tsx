@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { PdfPageCanvas, type RenderedPageContext } from './PdfPageCanvas';
 import { PdfThumbnailSidebar } from './PdfThumbnailSidebar';
+import { computeNormalizedWheelZoomFactor } from '../../utils/platform';
 import {
   loadPdfPreferences,
   READING_THEME_FILTERS,
@@ -96,6 +97,10 @@ export function PdfReaderCore({
     scrollLeft: number;
     scrollTop: number;
   } | null>(null);
+  const touchPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchStateRef = useRef<{ initialDist: number; initialZoom: number } | null>(null);
+  const zoomRef = useRef(prefs.zoom);
+  zoomRef.current = prefs.zoom;
 
   // Persiste preferências por contexto (Mestre vs Jogador)
   useEffect(() => {
@@ -308,9 +313,9 @@ export function PdfReaderCore({
 
     function handleWheel(e: WheelEvent) {
       if (!container) return;
-      if (e.ctrlKey) {
+      if (e.ctrlKey || e.metaKey) {
         e.preventDefault();
-        const factor = e.deltaY < 0 ? 1.1 : 0.91;
+        const factor = computeNormalizedWheelZoomFactor(e);
         setPrefs((prev) => ({
           ...prev,
           fitMode: 'manual',
@@ -385,6 +390,21 @@ export function PdfReaderCore({
   function handleContainerPointerDown(e: React.PointerEvent<HTMLDivElement>) {
     const container = scrollContainerRef.current;
     if (!container) return;
+
+    if (e.pointerType === 'touch') {
+      touchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touchPointersRef.current.size === 2) {
+        const pts = Array.from(touchPointersRef.current.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        pinchStateRef.current = {
+          initialDist: Math.max(10, dist),
+          initialZoom: zoomRef.current,
+        };
+        panDragRef.current = null;
+        return;
+      }
+    }
+
     if (e.button === 1 || (e.button === 0 && canPan)) {
       e.preventDefault();
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -399,12 +419,39 @@ export function PdfReaderCore({
 
   function handleContainerPointerMove(e: React.PointerEvent<HTMLDivElement>) {
     const container = scrollContainerRef.current;
-    if (!container || !panDragRef.current) return;
+    if (!container) return;
+
+    if (e.pointerType === 'touch' && touchPointersRef.current.has(e.pointerId)) {
+      touchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touchPointersRef.current.size === 2 && pinchStateRef.current) {
+        const pts = Array.from(touchPointersRef.current.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        const ratio = dist / pinchStateRef.current.initialDist;
+        const nextZoom = Math.max(
+          0.4,
+          Math.min(2.6, Number((pinchStateRef.current.initialZoom * ratio).toFixed(2))),
+        );
+        setPrefs((prev) =>
+          Math.abs(prev.zoom - nextZoom) >= 0.02
+            ? { ...prev, fitMode: 'manual', zoom: nextZoom }
+            : prev,
+        );
+        return;
+      }
+    }
+
+    if (!panDragRef.current) return;
     container.scrollLeft = panDragRef.current.scrollLeft - (e.clientX - panDragRef.current.startX);
     container.scrollTop = panDragRef.current.scrollTop - (e.clientY - panDragRef.current.startY);
   }
 
-  function handleContainerPointerUp() {
+  function handleContainerPointerUp(e?: React.PointerEvent<HTMLDivElement>) {
+    if (e) {
+      touchPointersRef.current.delete(e.pointerId);
+    }
+    if (touchPointersRef.current.size < 2) {
+      pinchStateRef.current = null;
+    }
     panDragRef.current = null;
   }
 
@@ -435,7 +482,7 @@ export function PdfReaderCore({
   return (
     <div
       className={`flex flex-col min-h-0 ${
-        focusMode ? 'fixed inset-0 z-50 bg-canvas' : 'h-full'
+        focusMode ? 'fixed inset-0 z-50 h-dvh w-screen bg-canvas safe-inset-padding overscroll-none' : 'h-full'
       } ${className}`}
     >
       {/* Toolbar Enxuta */}
@@ -757,8 +804,9 @@ export function PdfReaderCore({
           onPointerDown={handleContainerPointerDown}
           onPointerMove={handleContainerPointerMove}
           onPointerUp={handleContainerPointerUp}
-          className={`flex-1 overflow-auto bg-canvas p-4 ${
-            canPan ? 'cursor-grab active:cursor-grabbing' : ''
+          onPointerCancel={handleContainerPointerUp}
+          className={`flex-1 overflow-auto overscroll-contain bg-canvas p-4 ${
+            canPan ? 'cursor-grab active:cursor-grabbing tactical-surface' : ''
           }`}
         >
           {prefs.layoutMode === 'continuous' && (

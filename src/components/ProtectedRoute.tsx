@@ -18,7 +18,7 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#FFFFFF] text-[#555555] flex items-center justify-center gap-2 text-sm font-semibold">
+      <div className="min-h-dvh bg-[#FFFFFF] text-[#555555] flex items-center justify-center gap-2 text-sm font-semibold">
         <Loader2 className="w-4 h-4 animate-spin text-[#E0007A]" />
         <span>Verificando sessão...</span>
       </div>

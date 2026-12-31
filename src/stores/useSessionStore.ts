@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { safeStorageGet, safeStorageRemove, safeStorageSet } from '../utils/platform';
 
 export type UserRole = 'gm' | 'dm' | 'player' | null;
 
@@ -123,8 +124,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   playerId: initialTab.playerId,
   playerName: initialTab.playerName,
   sessionCampaignName: initialTab.campaignName,
-  activeCampaignId: initialTab.campaignId ?? localStorage.getItem('mesaviva:campaignId'),
-  activeCharacterId: localStorage.getItem('mesaviva:characterId'),
+  activeCampaignId: initialTab.campaignId ?? safeStorageGet('local', 'mesaviva:campaignId'),
+  activeCharacterId: safeStorageGet('local', 'mesaviva:characterId'),
   connected: false,
   kickedNotice: null,
   guardNotice: null,
@@ -147,21 +148,21 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   },
 
   setActiveCampaignId: (id) => {
-    if (id) localStorage.setItem('mesaviva:campaignId', id);
-    else localStorage.removeItem('mesaviva:campaignId');
+    if (id) safeStorageSet('local', 'mesaviva:campaignId', id);
+    else safeStorageRemove('local', 'mesaviva:campaignId');
     set({ activeCampaignId: id });
   },
 
   setActiveCharacterId: (id) => {
-    if (id) localStorage.setItem('mesaviva:characterId', id);
-    else localStorage.removeItem('mesaviva:characterId');
+    if (id) safeStorageSet('local', 'mesaviva:characterId', id);
+    else safeStorageRemove('local', 'mesaviva:characterId');
     set({ activeCharacterId: id });
   },
 
   setRoom: (roomCode, connected = false) => set({ roomCode, connected }),
 
   setGmSession: (params) => {
-    if (params.campaignId) localStorage.setItem('mesaviva:campaignId', params.campaignId);
+    if (params.campaignId) safeStorageSet('local', 'mesaviva:campaignId', params.campaignId);
     writeTabSession({
       role: 'gm',
       sessionId: params.sessionId,

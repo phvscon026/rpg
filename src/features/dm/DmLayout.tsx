@@ -294,7 +294,7 @@ export function DmLayout() {
   ];
 
   return (
-    <div className="min-h-screen bg-canvas text-ink flex flex-col">
+    <div className="min-h-dvh bg-canvas text-ink flex flex-col">
       {/* Header do Escudo do Mestre */}
       <header className="sticky top-0 z-30 border-b border-subtle bg-surface">
         <div className="max-w-[1600px] mx-auto px-4 h-14 flex items-center justify-between gap-3">

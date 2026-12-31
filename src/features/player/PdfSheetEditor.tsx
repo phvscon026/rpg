@@ -1,5 +1,6 @@
 import { generateUUID } from '../../utils/uuid';
 import { assetUrl } from '../../utils/api';
+import { downloadBlobSafely } from '../../utils/platform';
 import { useEffect, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -624,14 +625,7 @@ export function PdfSheetEditor({ character, onCharacterUpdated }: PdfSheetEditor
     try {
       const bytes = hasUnsavedChanges ? await buildUpdatedPdfBytes() : rawBytes;
       const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'application/pdf' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = character.pdfSheetFileName || `${character.name}.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      downloadBlobSafely(blob, character.pdfSheetFileName || `${character.name}.pdf`);
     } catch (err) {
       setStatusMsg({
         ok: false,

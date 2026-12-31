@@ -160,9 +160,9 @@ export function PlayerSessionPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#FAFAFA] text-[#111111] flex flex-col">
+    <div className="min-h-dvh bg-[#FAFAFA] text-[#111111] flex flex-col">
       {/* Barra Superior Exclusiva do Jogador na Sessão (zero controles do Mestre) */}
-      <header className="sticky top-0 z-30 bg-[#FFFFFF] border-b border-[#EAEAEA]">
+      <header className="sticky top-0 z-30 bg-[#FFFFFF] border-b border-[#EAEAEA] safe-pt">
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
           {/* Esquerda: Nome da Campanha + Código da Mesa */}
           <div className="flex items-center gap-2.5 min-w-0">
