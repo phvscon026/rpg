@@ -89,7 +89,7 @@ export function useTableRoom(campaignId: string | undefined): TableRoomState {
   );
   const [onlinePlayers, setOnlinePlayers] = useState<RoomPlayerEntry[]>([]);
   const [lastDiceRoll, setLastDiceRoll] = useState<TableDiceRollEvent | null>(null);
-  const [roomNotice, setRoomNotice] = useState<string | null>(null);
+  const [roomNotice] = useState<string | null>(null);
   const [leaveNotice, setLeaveNotice] = useState<string | null>(null);
 
   const controllerRef = useRef<TableChannelController | null>(null);
@@ -433,50 +433,50 @@ export function useTableRoom(campaignId: string | undefined): TableRoomState {
             await db.maps.put(mergedMap);
             postTableMessage({ type: 'MAP_STATE', map: mergedMap });
           },
-          onMapBroadcastChanged: async (payload) => {
+          onMapActiveChanged: async (payload) => {
             if (!payload || payload.campaignId !== campaignId) return;
             const existingCamp = await db.campaigns.get(campaignId);
             if (existingCamp) {
               await db.campaigns.put({
                 ...existingCamp,
                 activeMapId: payload.activeMapId,
-                isMapLive: payload.isMapLive,
                 updatedAt: Date.now(),
               });
             }
-            if (payload.isMapLive && payload.activeMapId) {
+            if (payload.activeMapId) {
               const remoteMaps = await fetchCampaignMapsRemote(campaignId).catch(() => []);
-              const liveRemote = remoteMaps.find((m) => m.id === payload.activeMapId);
-              if (liveRemote) {
-                const existing = await db.maps.get(liveRemote.id);
+              const nextRemote = remoteMaps.find((m) => m.id === payload.activeMapId);
+              if (nextRemote) {
+                const existing = await db.maps.get(nextRemote.id);
                 await db.maps.put({
-                  ...liveRemote,
+                  ...nextRemote,
                   imageBlobId: existing?.imageBlobId,
                   fogMaskBlobId: existing?.fogMaskBlobId,
                 });
               }
-              if (role === 'player') {
-                setRoomNotice('O Mestre transmitiu um novo mapa.');
-              }
-            } else if (role === 'player') {
-              setRoomNotice('O Mestre encerrou a transmissão do mapa.');
             }
           },
           onMapDeleted: async (payload) => {
             if (!payload || payload.campaignId !== campaignId) return;
-            await db.maps.delete(payload.mapId);
-            if (payload.wasLive) {
-              const existingCamp = await db.campaigns.get(campaignId);
-              if (existingCamp) {
-                await db.campaigns.put({
-                  ...existingCamp,
-                  activeMapId: null,
-                  isMapLive: false,
-                  updatedAt: Date.now(),
+            await db.maps.delete(payload.deletedMapId);
+            const existingCamp = await db.campaigns.get(campaignId);
+            if (existingCamp) {
+              await db.campaigns.put({
+                ...existingCamp,
+                activeMapId: payload.nextActiveMapId ?? null,
+                updatedAt: Date.now(),
+              });
+            }
+            if (payload.nextActiveMapId) {
+              const remoteMaps = await fetchCampaignMapsRemote(campaignId).catch(() => []);
+              const nextRemote = remoteMaps.find((m) => m.id === payload.nextActiveMapId);
+              if (nextRemote) {
+                const existing = await db.maps.get(nextRemote.id);
+                await db.maps.put({
+                  ...nextRemote,
+                  imageBlobId: existing?.imageBlobId,
+                  fogMaskBlobId: existing?.fogMaskBlobId,
                 });
-              }
-              if (role === 'player') {
-                setRoomNotice('Nenhum mapa está sendo transmitido no momento.');
               }
             }
           },

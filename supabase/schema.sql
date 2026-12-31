@@ -368,10 +368,7 @@ CREATE POLICY "campaigns_select" ON public.campaigns FOR SELECT TO authenticated
   );
 DROP POLICY IF EXISTS "campaigns_select_projection" ON public.campaigns;
 CREATE POLICY "campaigns_select_projection" ON public.campaigns FOR SELECT TO anon
-  USING (
-    is_map_live = true
-    AND public.has_active_session(public.campaigns.id)
-  );
+  USING (public.has_active_session(public.campaigns.id));
 DROP POLICY IF EXISTS "campaigns_insert" ON public.campaigns;
 CREATE POLICY "campaigns_insert" ON public.campaigns FOR INSERT TO authenticated
   WITH CHECK (owner_id IS NULL OR (select auth.uid()) = owner_id);
@@ -482,8 +479,7 @@ CREATE POLICY "maps_select_projection" ON public.maps FOR SELECT TO anon
     EXISTS (
       SELECT 1 FROM public.campaigns c
       WHERE c.id = public.maps.campaign_id
-        AND c.is_map_live = true
-        AND c.active_map_id = public.maps.id
+        AND (c.active_map_id = public.maps.id OR c.active_map_id IS NULL)
         AND public.has_active_session(c.id)
     )
   );
@@ -1092,6 +1088,7 @@ BEGIN
     WHERE n.nspname = 'public'
       AND p.proname IN (
         'set_live_campaign_map',
+        'set_active_campaign_map',
         'delete_campaign_map',
         'move_own_token',
         'mesaviva_is_gm_authorized'
@@ -1196,7 +1193,7 @@ $$;
 REVOKE EXECUTE ON FUNCTION public.save_map_as_gm(text, text, text, text, text, jsonb, text) FROM anon, PUBLIC;
 GRANT EXECUTE ON FUNCTION public.save_map_as_gm(text, text, text, text, text, jsonb, text) TO authenticated;
 
--- 7.2 Apagar mapa da campanha (exclusivo do Mestre; limpa active_map_id e retorna storage_paths exclusivos)
+-- 7.2 Apagar mapa da campanha (exclusivo do Mestre; seleciona próximo mapa ativo ou NULL)
 CREATE OR REPLACE FUNCTION public.delete_campaign_map(
   p_campaign_id text,
   p_map_id text,
@@ -1208,56 +1205,55 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 DECLARE
-  v_map record;
-  v_was_live boolean := false;
-  v_paths text[] := ARRAY[]::text[];
+  v_image_path text := '';
+  v_can_delete_storage boolean := false;
+  v_next_active_map_id text := NULL;
 BEGIN
   IF NOT public.mesaviva_is_gm_authorized(p_campaign_id, p_gm_token) THEN
     RAISE EXCEPTION 'Acesso negado: apenas o Mestre pode apagar mapas.';
   END IF;
 
-  SELECT image_path, fog_path
-  INTO v_map
+  SELECT COALESCE(image_path, '')
+  INTO v_image_path
   FROM public.maps
   WHERE id = p_map_id
     AND campaign_id = p_campaign_id;
 
   IF NOT FOUND THEN
+    SELECT id INTO v_next_active_map_id
+    FROM public.maps
+    WHERE campaign_id = p_campaign_id
+    ORDER BY updated_at DESC
+    LIMIT 1;
+
     RETURN jsonb_build_object(
       'deleted_map_id', p_map_id,
-      'was_live', false,
-      'storage_paths', '[]'::jsonb
+      'next_active_map_id', v_next_active_map_id,
+      'image_path', '',
+      'can_delete_storage', false
     );
   END IF;
 
-  -- Verifica se este mapa estava transmitindo ao vivo
-  SELECT (active_map_id = p_map_id AND is_map_live = true)
-  INTO v_was_live
-  FROM public.campaigns
-  WHERE id = p_campaign_id;
-
-  -- Só retorna paths que NÃO são referenciados por nenhum outro mapa
-  IF NULLIF(v_map.image_path, '') IS NOT NULL THEN
-    IF NOT EXISTS (
+  IF length(trim(v_image_path)) > 0 THEN
+    v_can_delete_storage := NOT EXISTS (
       SELECT 1 FROM public.maps
-      WHERE id <> p_map_id AND image_path = v_map.image_path
-    ) THEN
-      v_paths := array_append(v_paths, v_map.image_path);
-    END IF;
+      WHERE id <> p_map_id AND image_path = v_image_path
+    );
   END IF;
 
-  IF NULLIF(v_map.fog_path, '') IS NOT NULL THEN
-    IF NOT EXISTS (
-      SELECT 1 FROM public.maps
-      WHERE id <> p_map_id AND fog_path = v_map.fog_path
-    ) THEN
-      v_paths := array_append(v_paths, v_map.fog_path);
-    END IF;
-  END IF;
+  SELECT id
+  INTO v_next_active_map_id
+  FROM public.maps
+  WHERE campaign_id = p_campaign_id
+    AND id <> p_map_id
+  ORDER BY updated_at DESC
+  LIMIT 1;
 
   UPDATE public.campaigns
-  SET active_map_id = CASE WHEN active_map_id = p_map_id THEN NULL ELSE active_map_id END,
-      is_map_live = CASE WHEN active_map_id = p_map_id THEN false ELSE is_map_live END,
+  SET active_map_id = CASE
+        WHEN active_map_id = p_map_id THEN v_next_active_map_id
+        ELSE active_map_id
+      END,
       updated_at = now()
   WHERE id = p_campaign_id;
 
@@ -1267,21 +1263,19 @@ BEGIN
 
   RETURN jsonb_build_object(
     'deleted_map_id', p_map_id,
-    'was_live', COALESCE(v_was_live, false),
-    'storage_paths', to_jsonb(v_paths)
+    'next_active_map_id', v_next_active_map_id,
+    'image_path', v_image_path,
+    'can_delete_storage', v_can_delete_storage
   );
 END;
 $$;
 
--- AppSec (SEC-22): RPC de exclusão restrito a authenticated
-REVOKE EXECUTE ON FUNCTION public.delete_campaign_map(text, text, text) FROM anon, PUBLIC;
-GRANT EXECUTE ON FUNCTION public.delete_campaign_map(text, text, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.delete_campaign_map(text, text, text) TO anon, authenticated;
 
--- 7.3 Definir/Transmitir mapa ao vivo para toda a sessão (exclusivo do Mestre)
-CREATE OR REPLACE FUNCTION public.set_live_campaign_map(
+-- 7.3 Definir mapa ativo da campanha automaticamente (exclusivo do Mestre)
+CREATE OR REPLACE FUNCTION public.set_active_campaign_map(
   p_campaign_id text,
   p_map_id text DEFAULT NULL,
-  p_is_live boolean DEFAULT true,
   p_gm_token text DEFAULT NULL
 )
 RETURNS jsonb
@@ -1291,14 +1285,9 @@ SET search_path = public, pg_temp
 AS $$
 BEGIN
   IF NOT public.mesaviva_is_gm_authorized(p_campaign_id, p_gm_token) THEN
-    RAISE EXCEPTION 'Acesso negado: apenas o Mestre pode transmitir ou encerrar o mapa da mesa.';
+    RAISE EXCEPTION 'Acesso negado: apenas o Mestre pode alterar o mapa ativo da mesa.';
   END IF;
 
-  IF p_is_live AND (p_map_id IS NULL OR length(trim(p_map_id)) = 0) THEN
-    RAISE EXCEPTION 'p_map_id é obrigatório para transmitir um mapa.';
-  END IF;
-
-  -- Quando transmitindo, valida que o mapa pertence à campanha
   IF p_map_id IS NOT NULL AND length(trim(p_map_id)) > 0 THEN
     IF NOT EXISTS (
       SELECT 1 FROM public.maps
@@ -1309,24 +1298,18 @@ BEGIN
   END IF;
 
   UPDATE public.campaigns
-  SET active_map_id = CASE
-        WHEN COALESCE(p_is_live, false) THEN p_map_id
-        ELSE COALESCE(p_map_id, active_map_id)
-      END,
-      is_map_live = COALESCE(p_is_live, false),
+  SET active_map_id = NULLIF(trim(COALESCE(p_map_id, '')), ''),
       updated_at = now()
   WHERE id = p_campaign_id;
 
   RETURN jsonb_build_object(
     'campaign_id', p_campaign_id,
-    'active_map_id', CASE
-        WHEN COALESCE(p_is_live, false) THEN p_map_id
-        ELSE (SELECT active_map_id FROM public.campaigns WHERE id = p_campaign_id)
-      END,
-    'is_map_live', COALESCE(p_is_live, false)
+    'active_map_id', NULLIF(trim(COALESCE(p_map_id, '')), '')
   );
 END;
 $$;
+
+GRANT EXECUTE ON FUNCTION public.set_active_campaign_map(text, text, text) TO anon, authenticated;
 
 -- AppSec (SEC-22): transmissão ao vivo restrita a authenticated
 REVOKE EXECUTE ON FUNCTION public.set_live_campaign_map(text, text, boolean, text) FROM anon, PUBLIC;

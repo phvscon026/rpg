@@ -22,7 +22,6 @@ export async function upsertCampaignRemote(campaign: Campaign): Promise<void> {
       system: campaign.system || 'D&D 5e',
       description: campaign.description ?? '',
       active_map_id: campaign.activeMapId ?? null,
-      is_map_live: Boolean(campaign.isMapLive),
     },
     { onConflict: 'id' },
   );
@@ -234,15 +233,15 @@ export async function upsertMapRemote(
 
 /**
  * Exclui um mapa da campanha via RPC `delete_campaign_map` (validando gm_token)
- * e apaga os arquivos exclusivos retornados no Supabase Storage.
+ * e tenta limpar o arquivo exclusivo no Supabase Storage sem bloquear a UI caso o Storage falhe.
  */
 export async function deleteCampaignMapRemote(params: {
   campaignId: string;
   mapId: string;
   gmToken?: string | null;
-}): Promise<{ deletedFiles: string[]; wasLive: boolean }> {
+}): Promise<{ nextActiveMapId: string | null; deletedFiles: string[] }> {
   if (!isSupabaseConfigured || !supabase) {
-    return { deletedFiles: [], wasLive: false };
+    return { nextActiveMapId: null, deletedFiles: [] };
   }
 
   const { data, error } = await supabase.rpc('delete_campaign_map', {
@@ -255,43 +254,52 @@ export async function deleteCampaignMapRemote(params: {
     throw new Error(error.message || 'Falha ao apagar mapa no Supabase.');
   }
 
-  const result = data as { storage_paths?: string[]; was_live?: boolean } | null;
-  const paths = Array.isArray(result?.storage_paths) ? result.storage_paths : [];
-  const deletedFiles = await deleteAssets(paths);
-  return { deletedFiles, wasLive: Boolean(result?.was_live) };
+  const result = data as {
+    next_active_map_id?: string | null;
+    image_path?: string;
+    can_delete_storage?: boolean;
+  } | null;
+
+  let deletedFiles: string[] = [];
+  if (result?.can_delete_storage && result.image_path) {
+    try {
+      deletedFiles = await deleteAssets([result.image_path]);
+    } catch (storageErr) {
+      console.warn('[ProjetoRPG Storage] Aviso ao remover imagem do mapa:', storageErr);
+    }
+  }
+
+  return {
+    nextActiveMapId: result?.next_active_map_id ?? null,
+    deletedFiles,
+  };
 }
 
 /**
- * Define/Transmite ou encerra o mapa ao vivo da campanha via RPC `set_live_campaign_map`.
+ * Define o mapa ativo da campanha automaticamente via RPC `set_active_campaign_map`.
  */
-export async function setLiveCampaignMapRemote(params: {
+export async function setActiveCampaignMapRemote(params: {
   campaignId: string;
   mapId: string | null;
-  isLive: boolean;
   gmToken?: string | null;
-}): Promise<{ activeMapId: string | null; isMapLive: boolean }> {
+}): Promise<{ activeMapId: string | null }> {
   if (!isSupabaseConfigured || !supabase) {
-    return { activeMapId: params.mapId, isMapLive: params.isLive };
+    return { activeMapId: params.mapId };
   }
 
-  // Chaves e tipos EXATOS esperados pela RPC public.set_live_campaign_map
-  // (text, text, boolean, text). Nunca enviar `undefined` — PostgREST não
-  // resolve a assinatura e devolve "Could not find the function ...".
-  const { data, error } = await supabase.rpc('set_live_campaign_map', {
-    p_campaign_id: params.campaignId,
-    p_map_id: params.mapId ?? null,
-    p_is_live: Boolean(params.isLive),
-    p_gm_token: params.gmToken ?? null,
+  const { data, error } = await supabase.rpc('set_active_campaign_map', {
+    p_campaign_id: String(params.campaignId),
+    p_map_id: params.mapId === null ? null : String(params.mapId),
+    p_gm_token: params.gmToken ? String(params.gmToken) : null,
   });
 
   if (error) {
-    throw new Error(error.message || 'Falha ao atualizar transmissão do mapa.');
+    throw new Error(error.message || 'Falha ao atualizar mapa ativo da campanha.');
   }
 
-  const result = data as { active_map_id?: string | null; is_map_live?: boolean } | null;
+  const result = data as { active_map_id?: string | null } | null;
   return {
     activeMapId: result?.active_map_id ?? params.mapId,
-    isMapLive: Boolean(result?.is_map_live),
   };
 }
 
@@ -334,7 +342,7 @@ export async function fetchCampaignRemote(campaignId: string): Promise<Campaign 
 
   const { data, error } = await supabase
     .from('campaigns')
-    .select('id, name, system, description, active_map_id, is_map_live, created_at, updated_at')
+    .select('id, name, system, description, active_map_id, created_at, updated_at')
     .eq('id', campaignId)
     .maybeSingle();
 
@@ -346,7 +354,6 @@ export async function fetchCampaignRemote(campaignId: string): Promise<Campaign 
     system: data.system || 'D&D 5e',
     description: data.description || '',
     activeMapId: data.active_map_id ?? null,
-    isMapLive: Boolean(data.is_map_live),
     createdAt: data.created_at ? new Date(data.created_at).getTime() : Date.now(),
     updatedAt: data.updated_at ? new Date(data.updated_at).getTime() : Date.now(),
   };

@@ -20,16 +20,15 @@ export interface TableDiceRollEvent {
   timestamp: number;
 }
 
-export interface MapBroadcastChangedEvent {
+export interface MapActiveChangedEvent {
   campaignId: string;
   activeMapId: string | null;
-  isMapLive: boolean;
 }
 
 export interface MapDeletedEvent {
   campaignId: string;
-  mapId: string;
-  wasLive?: boolean;
+  deletedMapId: string;
+  nextActiveMapId: string | null;
 }
 
 export interface MapTokenMovingEvent {
@@ -70,7 +69,7 @@ export interface TableChannelHandlers {
   onSessionKicked?: (payload: { campaignId?: string; characterId?: string; reason?: string }) => void;
   onDiceRolled?: (payload: TableDiceRollEvent) => void;
   onMapUpdated?: (payload: { campaignId: string; map: TacticalMapData }) => void;
-  onMapBroadcastChanged?: (payload: MapBroadcastChangedEvent) => void;
+  onMapActiveChanged?: (payload: MapActiveChangedEvent) => void;
   onMapDeleted?: (payload: MapDeletedEvent) => void;
   onMapTokenMoving?: (payload: MapTokenMovingEvent) => void;
   onCampaignDeleted?: (payload: { campaignId: string }) => void;
@@ -197,8 +196,8 @@ export function subscribeTableChannel(params: {
     params.handlers.onMapUpdated?.(payload as { campaignId: string; map: TacticalMapData });
   });
 
-  channel.on('broadcast', { event: 'map:broadcast-changed' }, ({ payload }) => {
-    params.handlers.onMapBroadcastChanged?.(payload as MapBroadcastChangedEvent);
+  channel.on('broadcast', { event: 'map:active-changed' }, ({ payload }) => {
+    params.handlers.onMapActiveChanged?.(payload as MapActiveChangedEvent);
   });
 
   channel.on('broadcast', { event: 'map:deleted' }, ({ payload }) => {

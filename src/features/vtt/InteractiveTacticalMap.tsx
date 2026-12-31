@@ -3,19 +3,17 @@ import { assetUrl } from '../../utils/api';
 import { computeNormalizedWheelZoomFactor } from '../../utils/platform';
 import { canControlToken, sanitizeMapForPlayers, type MapSessionContext } from '../../lib/mapPermissions';
 import { broadcastToTable } from '../../services/supabase/realtime';
-import { isSupabaseConfigured } from '../../services/supabase/client';
 import { uploadAsset } from '../../services/supabase/storage';
 import {
   deleteCampaignMapRemote,
   moveOwnTokenRemote,
-  setLiveCampaignMapRemote,
+  setActiveCampaignMapRemote,
   upsertMapRemote,
 } from '../../services/supabase/sync';
 import { useSessionStore } from '../../stores/useSessionStore';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
-  AlertTriangle,
   Circle,
   CloudFog,
   Eraser,
@@ -27,6 +25,7 @@ import {
   ImagePlus,
   Loader2,
   Magnet,
+  Map as MapIcon,
   Maximize2,
   Minimize2,
   Minus,
@@ -37,10 +36,8 @@ import {
   PanelRightOpen,
   PenTool,
   Plus,
-  Radio,
   Ruler,
   Slash,
-  Square,
   Trash2,
   Upload,
   Users,
@@ -91,7 +88,7 @@ export function InteractiveTacticalMap({
   initialExpanded = false,
   viewerRole,
 }: InteractiveTacticalMapProps) {
-  const { role: storeRole, gmToken, roomCode, activeCharacterId, playerId } = useSessionStore();
+  const { role: storeRole, roomCode, activeCharacterId, playerId } = useSessionStore();
   const effectiveRole: 'gm' | 'player' = (viewerRole ?? storeRole) === 'gm' ? 'gm' : 'player';
   const isGm = effectiveRole === 'gm';
 
@@ -120,21 +117,19 @@ export function InteractiveTacticalMap({
   const combatSession = useCombatStore((s) => s.session);
 
   const [activeMapId, setActiveMapId] = useState<string | null>(null);
-  const liveMapId = campaign?.isMapLive ? campaign.activeMapId ?? null : null;
 
-  // Jogadores veem EXCLUSIVAMENTE o mapa transmitido ao vivo; Mestre pode alternar/preparar qualquer mapa
+  // Todos na mesa acompanham automaticamente o mapa ativo da campanha (ou o mais recente)
   const activeMap = useMemo(() => {
     if (!maps || maps.length === 0) return null;
     if (!isGm) {
-      if (!campaign?.isMapLive || !campaign.activeMapId) return null;
-      return maps.find((m) => m.id === campaign.activeMapId) ?? null;
+      if (campaign?.activeMapId) {
+        return maps.find((m) => m.id === campaign.activeMapId) ?? maps[0] ?? null;
+      }
+      return maps[0] ?? null;
     }
-    return maps.find((m) => m.id === activeMapId) ?? maps[0] ?? null;
-  }, [maps, isGm, campaign?.isMapLive, campaign?.activeMapId, activeMapId]);
-
-  const isCurrentMapLive = Boolean(
-    activeMap && campaign?.isMapLive && campaign.activeMapId === activeMap.id,
-  );
+    const preferredId = activeMapId ?? campaign?.activeMapId ?? null;
+    return (preferredId ? maps.find((m) => m.id === preferredId) : null) ?? maps[0] ?? null;
+  }, [maps, isGm, campaign?.activeMapId, activeMapId]);
 
   const blobImageUrl = useBlobUrl(activeMap?.imageBlobId);
   const mapImageUrl = blobImageUrl || assetUrl(activeMap?.imageUrl) || null;
@@ -145,10 +140,9 @@ export function InteractiveTacticalMap({
   const [sideTab, setSideTab] = useState<'inspector' | 'tokens' | 'grid'>('tokens');
   const [showInitiativeOnTv, setShowInitiativeOnTv] = useState(true);
 
-  // Modais e feedback de Apagar Mapa / Transmissão
+  // Modais e feedback de Apagar Mapa / Sincronização
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deletingMap, setDeletingMap] = useState(false);
-  const [broadcastingBusy, setBroadcastingBusy] = useState(false);
   const [mapNotice, setMapNotice] = useState<string | null>(null);
 
   function showMapNotice(msg: string) {
@@ -275,7 +269,7 @@ export function InteractiveTacticalMap({
     return () => window.clearTimeout(timer);
   }, [expanded, activeMap?.id]);
 
-  // Persistência no Supabase (Postgres via RPC validada + Realtime Broadcast APENAS se o mapa estiver Ao Vivo)
+  // Persistência no Supabase (Postgres via RPC validada + Realtime Broadcast automático para o mapa ativo)
   const syncMapToServer = useCallback(
     (map: TacticalMapData, immediate = false) => {
       if (!isGm) return;
@@ -288,9 +282,8 @@ export function InteractiveTacticalMap({
         const { gmToken: currentGmToken, roomCode: activeRoomCode } = useSessionStore.getState();
         void upsertMapRemote(map, undefined, currentGmToken);
 
-        // Modo Preparação vs Ao Vivo: só transmite em tempo real se ESTE mapa for o mapa Ao Vivo
-        const isLiveNow = Boolean(campaign?.isMapLive && campaign?.activeMapId === map.id);
-        if (!isLiveNow) return;
+        const isActiveNow = !campaign?.activeMapId || campaign.activeMapId === map.id;
+        if (!isActiveNow) return;
 
         const sanitized = sanitizeMapForPlayers({
           ...map,
@@ -312,7 +305,7 @@ export function InteractiveTacticalMap({
       if (immediate) doSync();
       else serverSyncTimerRef.current = window.setTimeout(doSync, 250);
     },
-    [isGm, campaign?.isMapLive, campaign?.activeMapId, showInitiativeOnTv],
+    [isGm, campaign?.activeMapId, showInitiativeOnTv],
   );
 
   useEffect(() => {
@@ -517,9 +510,8 @@ export function InteractiveTacticalMap({
       updatedAt: Date.now(),
     };
     await db.maps.add(newMap);
-    setActiveMapId(newMap.id);
-    broadcastMap(newMap, null);
-    syncMapToServer(newMap, true);
+    await activateCampaignMap(newMap, { isNew: true });
+    showMapNotice(`Mapa "${newMap.name}" adicionado e sincronizado com a mesa.`);
     window.setTimeout(() => fitMapToViewport(newMap), 40);
     e.target.value = '';
   }
@@ -616,82 +608,64 @@ export function InteractiveTacticalMap({
     setSideTab('inspector');
   }
 
-  async function handleToggleBroadcastMap(nextLive: boolean) {
-    if (!isGm || !activeMap || broadcastingBusy) return;
-
-    // Com Supabase configurado, a RPC exige gm_token de uma sessão de Mestre
-    // ativa (salvo o fallback de posse via auth.uid()). Se o token não está no
-    // sessionStorage desta aba, orienta o Mestre a reabrir a sessão.
-    if (isSupabaseConfigured && !gmToken) {
-      showMapNotice(
-        'Sessão de Mestre ausente ou expirada nesta aba. Inicie/reabra a sessão como Mestre (código da sala) para Transmitir na Mesa.',
-      );
-      return;
-    }
-
-    setBroadcastingBusy(true);
-    try {
-      await setLiveCampaignMapRemote({
-        campaignId,
-        mapId: nextLive ? activeMap.id : null,
-        isLive: nextLive,
-        gmToken,
-      });
+  const activateCampaignMap = useCallback(
+    async (targetMap: TacticalMapData, options?: { isNew?: boolean }) => {
+      if (!isGm) return;
+      setActiveMapId(targetMap.id);
+      setSelectedTokenId(null);
 
       const currentCamp = await db.campaigns.get(campaignId);
       if (currentCamp) {
         await db.campaigns.put({
           ...currentCamp,
-          activeMapId: nextLive ? activeMap.id : currentCamp.activeMapId,
-          isMapLive: nextLive,
+          activeMapId: targetMap.id,
           updatedAt: Date.now(),
         });
       }
 
-      const broadcastPayload = {
-        campaignId,
-        activeMapId: nextLive ? activeMap.id : null,
-        isMapLive: nextLive,
-      };
-      await broadcastToTable(campaignId, 'map:broadcast-changed', broadcastPayload);
-      if (roomCode) {
-        await broadcastToTable(roomCode, 'map:broadcast-changed', broadcastPayload);
+      const { gmToken: currentGmToken, roomCode: activeRoomCode } = useSessionStore.getState();
+
+      if (options?.isNew) {
+        await upsertMapRemote(targetMap, undefined, currentGmToken).catch(() => {});
       }
 
-      if (nextLive) {
-        await upsertMapRemote(activeMap, undefined, gmToken);
-        const sanitized = sanitizeMapForPlayers({
-          ...activeMap,
-          imageBlobId: undefined,
-          fogMaskBlobId: undefined,
-        });
-        const mapPayload = {
+      try {
+        await setActiveCampaignMapRemote({
           campaignId,
-          map: sanitized,
-          showInitiativeBar: showInitiativeOnTv,
-        };
-        await broadcastToTable(campaignId, 'map:updated', mapPayload);
-        if (roomCode) {
-          await broadcastToTable(roomCode, 'map:updated', mapPayload);
-        }
-        broadcastMap(sanitized);
-        showMapNotice(
-          roomCode
-            ? `Transmitindo "${activeMap.name}" ao vivo para todos na mesa.`
-            : `"${activeMap.name}" definido como mapa ao vivo — aparecerá automaticamente ao abrir a sessão.`,
-        );
-      } else {
-        postTableMessage({ type: 'CAMPAIGN_DELETED', campaignId });
-        showMapNotice('Transmissão do mapa encerrada. Jogadores aguardam o próximo mapa.');
+          mapId: targetMap.id,
+          gmToken: currentGmToken,
+        });
+      } catch (err) {
+        console.warn('[ProjetoRPG] Falha ao sincronizar mapa ativo no servidor:', err);
       }
-    } catch (err) {
-      showMapNotice(
-        err instanceof Error ? err.message : 'Erro ao atualizar transmissão do mapa.',
-      );
-    } finally {
-      setBroadcastingBusy(false);
-    }
-  }
+
+      const activePayload = {
+        campaignId,
+        activeMapId: targetMap.id,
+      };
+      void broadcastToTable(campaignId, 'map:active-changed', activePayload);
+      if (activeRoomCode) {
+        void broadcastToTable(activeRoomCode, 'map:active-changed', activePayload);
+      }
+
+      const sanitized = sanitizeMapForPlayers({
+        ...targetMap,
+        imageBlobId: undefined,
+        fogMaskBlobId: undefined,
+      });
+      const mapPayload = {
+        campaignId,
+        map: sanitized,
+        showInitiativeBar: showInitiativeOnTv,
+      };
+      void broadcastToTable(campaignId, 'map:updated', mapPayload);
+      if (activeRoomCode) {
+        void broadcastToTable(activeRoomCode, 'map:updated', mapPayload);
+      }
+      broadcastMap(sanitized, null);
+    },
+    [isGm, campaignId, showInitiativeOnTv, broadcastMap],
+  );
 
   async function handleConfirmDeleteMap() {
     if (!isGm || !activeMap || deletingMap) return;
@@ -699,40 +673,53 @@ export function InteractiveTacticalMap({
     try {
       const targetId = activeMap.id;
       const targetName = activeMap.name;
-      const wasLive = isCurrentMapLive;
+      const { gmToken: currentGmToken, roomCode: activeRoomCode } = useSessionStore.getState();
 
-      await deleteCampaignMapRemote({
+      const result = await deleteCampaignMapRemote({
         campaignId,
         mapId: targetId,
-        gmToken,
+        gmToken: currentGmToken,
       });
 
       await db.maps.delete(targetId);
-      if (wasLive && campaign) {
+
+      const remaining = (maps ?? []).filter((m) => m.id !== targetId);
+      const nextActiveMapId = result.nextActiveMapId ?? remaining[0]?.id ?? null;
+
+      const currentCamp = await db.campaigns.get(campaignId);
+      if (currentCamp) {
         await db.campaigns.put({
-          ...campaign,
-          activeMapId: null,
-          isMapLive: false,
+          ...currentCamp,
+          activeMapId: nextActiveMapId,
           updatedAt: Date.now(),
         });
       }
 
-      const remaining = (maps ?? []).filter((m) => m.id !== targetId);
-      setActiveMapId(remaining[0]?.id ?? null);
+      setActiveMapId(nextActiveMapId);
       setSelectedTokenId(null);
       setDeleteModalOpen(false);
 
-      const deletedPayload = { campaignId, mapId: targetId, wasLive };
+      const deletedPayload = {
+        campaignId,
+        deletedMapId: targetId,
+        nextActiveMapId,
+      };
       await broadcastToTable(campaignId, 'map:deleted', deletedPayload);
-      if (roomCode) {
-        await broadcastToTable(roomCode, 'map:deleted', deletedPayload);
+      if (activeRoomCode) {
+        await broadcastToTable(activeRoomCode, 'map:deleted', deletedPayload);
       }
-      if (wasLive) {
-        const stopPayload = { campaignId, activeMapId: null, isMapLive: false };
-        await broadcastToTable(campaignId, 'map:broadcast-changed', stopPayload);
-        if (roomCode) {
-          await broadcastToTable(roomCode, 'map:broadcast-changed', stopPayload);
+
+      if (nextActiveMapId) {
+        const nextMap = remaining.find((m) => m.id === nextActiveMapId) ?? remaining[0];
+        if (nextMap) {
+          const sanitized = sanitizeMapForPlayers({
+            ...nextMap,
+            imageBlobId: undefined,
+            fogMaskBlobId: undefined,
+          });
+          broadcastMap(sanitized, null);
         }
+      } else {
         postTableMessage({ type: 'CAMPAIGN_DELETED', campaignId });
       }
 
@@ -945,8 +932,13 @@ export function InteractiveTacticalMap({
               <select
                 value={activeMap?.id ?? ''}
                 onChange={(e) => {
-                  setActiveMapId(e.target.value);
-                  setSelectedTokenId(null);
+                  const chosen = (maps ?? []).find((m) => m.id === e.target.value);
+                  if (chosen) {
+                    void activateCampaignMap(chosen);
+                  } else {
+                    setActiveMapId(e.target.value || null);
+                    setSelectedTokenId(null);
+                  }
                 }}
                 aria-label="Selecionar mapa da campanha"
                 className="h-8 rounded-md bg-inset border border-strong px-2.5 text-xs font-semibold text-ink max-w-[190px]"
@@ -956,7 +948,7 @@ export function InteractiveTacticalMap({
                 ) : (
                   (maps ?? []).map((m) => (
                     <option key={m.id} value={m.id}>
-                      {m.id === liveMapId ? `[Ao vivo] ${m.name}` : m.name}
+                      {m.name}
                     </option>
                   ))
                 )}
@@ -993,9 +985,9 @@ export function InteractiveTacticalMap({
             </>
           ) : (
             <div className="flex items-center gap-2 px-2">
-              <Radio className="w-3.5 h-3.5 text-brass shrink-0" />
+              <MapIcon className="w-3.5 h-3.5 text-brass shrink-0" />
               <span className="text-xs font-bold text-ink truncate max-w-[200px]">
-                {activeMap ? activeMap.name : 'Aguardando transmissão'}
+                {activeMap ? activeMap.name : 'Sem mapa na mesa'}
               </span>
             </div>
           )}
@@ -1038,48 +1030,10 @@ export function InteractiveTacticalMap({
             })}
         </div>
 
-        {/* Grade, Snap, Painel Lateral, Transmitir na Mesa, Projetar e Expandir/Fechar */}
+        {/* Grade, Snap, Painel Lateral, Projetar e Expandir/Fechar */}
         <div className="flex flex-wrap items-center gap-1.5">
           {isGm && activeMap && (
             <>
-              {isCurrentMapLive ? (
-                <div className="inline-flex items-center gap-1">
-                  <span className="h-8 px-2.5 rounded-md bg-verdigris-soft border border-verdigris text-[#82C9A0] text-xs font-bold inline-flex items-center gap-1.5">
-                    <Radio className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Transmitindo</span>
-                  </span>
-                  <button
-                    type="button"
-                    disabled={broadcastingBusy}
-                    onClick={() => void handleToggleBroadcastMap(false)}
-                    title="Encerrar transmissão do mapa (sem apagar)"
-                    className="h-8 px-2 rounded-md border border-crimson bg-crimson-soft text-[#E88A87] hover:bg-crimson hover:text-ink text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-60"
-                  >
-                    {broadcastingBusy ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Square className="w-3 h-3" />
-                    )}
-                    <span className="hidden lg:inline">Parar</span>
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  disabled={broadcastingBusy}
-                  onClick={() => void handleToggleBroadcastMap(true)}
-                  title="Transmitir este mapa ao vivo para todos os jogadores na sessão e projeção"
-                  className="h-8 px-2.5 rounded-md bg-brass hover:bg-brass-hover text-canvas text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
-                >
-                  {broadcastingBusy ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Radio className="w-3.5 h-3.5" />
-                  )}
-                  <span className="hidden sm:inline">Transmitir na Mesa</span>
-                </button>
-              )}
-
               <button
                 type="button"
                 onClick={() =>
@@ -1271,17 +1225,17 @@ export function InteractiveTacticalMap({
         >
           {!activeMap && (
             <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center space-y-3">
-              <Radio className="w-8 h-8 text-brass" />
+              <MapIcon className="w-8 h-8 text-brass" />
               <div className="space-y-1 max-w-sm">
                 <p className="text-sm font-bold text-ink">
                   {isGm
                     ? 'Nenhum mapa criado nesta campanha'
-                    : 'Aguardando o Mestre transmitir o mapa da sessão'}
+                    : 'Nenhum mapa adicionado pelo Mestre nesta mesa ainda.'}
                 </p>
                 <p className="text-xs text-ink-secondary leading-relaxed">
                   {isGm
-                    ? 'Clique em "Novo Mapa" acima para subir uma imagem de cenário e preparar tokens e névoa de guerra.'
-                    : 'Assim que o Mestre clicar em "Transmitir na Mesa", o mapa aparecerá aqui automaticamente em tempo real.'}
+                    ? 'Clique em "Novo Mapa" acima para subir uma imagem de cenário. Ele será exibido automaticamente para todos os jogadores.'
+                    : 'Assim que o Mestre adicionar um mapa à campanha, ele aparecerá aqui automaticamente em tempo real.'}
                 </p>
               </div>
               {isGm && (
@@ -2099,19 +2053,10 @@ export function InteractiveTacticalMap({
             <div className="p-3 rounded-md bg-inset border border-subtle space-y-1.5">
               <div className="text-sm font-bold text-ink">{activeMap?.name}</div>
               <p className="text-xs text-ink-secondary">
-                Tokens, grade, névoa de guerra e marcações deste mapa serão apagados.
+                Tokens, grade, névoa de guerra e marcações deste mapa serão apagados. A mesa mudará
+                automaticamente para o próximo mapa disponível.
               </p>
             </div>
-
-            {isCurrentMapLive && (
-              <div className="p-3 rounded-md bg-crimson-soft border border-crimson text-xs text-[#E88A87] flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>
-                  Este mapa está <strong>sendo transmitido ao vivo na sessão agora</strong>. Ao
-                  apagá-lo, todos os jogadores e a projeção sairão imediatamente deste mapa.
-                </span>
-              </div>
-            )}
 
             <div className="flex justify-end gap-2 pt-1">
               <Button

@@ -39,30 +39,27 @@ export function TableScreenPage() {
         const localCamp = await db.campaigns.get(routeCampaignId);
         const campInfo = remoteCamp ?? localCamp ?? null;
 
-        // Se a campanha explicitamente não está transmitindo nenhum mapa ao vivo, aguarda transmissão
-        if (campInfo && campInfo.isMapLive === false) {
-          if (mounted) setMap(null);
-        } else {
-          const targetMapId = campInfo?.activeMapId ?? null;
-          const localMaps = await db.maps
-            .where('campaignId')
-            .equals(routeCampaignId)
-            .reverse()
-            .sortBy('updatedAt');
-          let liveMap = targetMapId
-            ? localMaps.find((m) => m.id === targetMapId) ?? null
-            : localMaps[localMaps.length - 1] ?? null;
+        const targetMapId = campInfo?.activeMapId ?? null;
+        const localMaps = await db.maps
+          .where('campaignId')
+          .equals(routeCampaignId)
+          .reverse()
+          .sortBy('updatedAt');
+        let activeProjectionMap = targetMapId
+          ? localMaps.find((m) => m.id === targetMapId) ?? null
+          : localMaps[localMaps.length - 1] ?? null;
 
-          if (!liveMap) {
-            const remoteMaps = await fetchCampaignMapsRemote(routeCampaignId).catch(() => []);
-            liveMap = targetMapId
-              ? remoteMaps.find((m) => m.id === targetMapId) ?? null
-              : remoteMaps[0] ?? null;
-          }
-          if (!mounted) return;
-          if (liveMap) {
-            setMap(sanitizeMapForPlayers(liveMap));
-          }
+        if (!activeProjectionMap) {
+          const remoteMaps = await fetchCampaignMapsRemote(routeCampaignId).catch(() => []);
+          activeProjectionMap = targetMapId
+            ? remoteMaps.find((m) => m.id === targetMapId) ?? remoteMaps[0] ?? null
+            : remoteMaps[0] ?? null;
+        }
+        if (!mounted) return;
+        if (activeProjectionMap) {
+          setMap(sanitizeMapForPlayers(activeProjectionMap));
+        } else {
+          setMap(null);
         }
         const campCombat = await db.combats
           .where('campaignId')
@@ -184,10 +181,10 @@ export function TableScreenPage() {
                     prev?.id === sanitized.id ? prev.fogMaskBlobId : sanitized.fogMaskBlobId,
                 }));
               },
-              onMapBroadcastChanged: async (payload) => {
+              onMapActiveChanged: async (payload) => {
                 if (!payload) return;
                 if (routeCampaignId && payload.campaignId !== routeCampaignId) return;
-                if (!payload.isMapLive || !payload.activeMapId) {
+                if (!payload.activeMapId) {
                   setMap(null);
                   setFogDataUrl(null);
                   return;
@@ -198,15 +195,26 @@ export function TableScreenPage() {
                   return;
                 }
                 const remoteMaps = await fetchCampaignMapsRemote(payload.campaignId).catch(() => []);
-                const liveRemote = remoteMaps.find((m) => m.id === payload.activeMapId);
-                if (liveRemote) {
-                  setMap(sanitizeMapForPlayers(liveRemote));
+                const nextRemote = remoteMaps.find((m) => m.id === payload.activeMapId);
+                if (nextRemote) {
+                  setMap(sanitizeMapForPlayers(nextRemote));
                 }
               },
-              onMapDeleted: (payload) => {
+              onMapDeleted: async (payload) => {
                 if (!payload) return;
                 if (routeCampaignId && payload.campaignId !== routeCampaignId) return;
-                setMap((prev) => (prev && prev.id === payload.mapId ? null : prev));
+                if (!payload.nextActiveMapId) {
+                  setMap((prev) => (prev && prev.id === payload.deletedMapId ? null : prev));
+                  return;
+                }
+                const nextLocal = await db.maps.get(payload.nextActiveMapId);
+                if (nextLocal) {
+                  setMap(sanitizeMapForPlayers(nextLocal));
+                  return;
+                }
+                const remoteMaps = await fetchCampaignMapsRemote(payload.campaignId).catch(() => []);
+                const nextRemote = remoteMaps.find((m) => m.id === payload.nextActiveMapId);
+                setMap(nextRemote ? sanitizeMapForPlayers(nextRemote) : null);
               },
               onMapTokenMoving: (payload) => {
                 if (!payload) return;

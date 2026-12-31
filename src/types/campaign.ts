@@ -11,7 +11,6 @@ export interface Campaign {
   system: string;
   description?: string;
   activeMapId?: string | null;
-  isMapLive?: boolean;
   createdAt: number;
   updatedAt: number;
 }
