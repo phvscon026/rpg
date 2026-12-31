@@ -97,6 +97,7 @@ export interface TableChannelHandlers {
   onCharacterRemoved?: (payload: { campaignId: string; characterId: string }) => void;
   onPdfUploaded?: (payload: { code: string; campaignId: string; pdf: SharedRulebookItem }) => void;
   onRulebookDeleted?: (payload: RulebookDeletedEvent) => void;
+  onNeedReconnect?: () => void;
 }
 
 export interface TableChannelController {
@@ -424,10 +425,13 @@ export function subscribeTableChannel(params: {
   let pendingPresence: TablePresencePayload | null = params.initialPresence ?? null;
 
   async function reassertPresenceAndStatus() {
-    if (!pendingPresence) return;
     if (isSubscribed) {
-      await channel.track(pendingPresence).catch(() => {});
+      if (pendingPresence) {
+        await channel.track(pendingPresence).catch(() => {});
+      }
       params.handlers.onStatusChange?.(true);
+    } else {
+      params.handlers.onNeedReconnect?.();
     }
   }
 
@@ -445,6 +449,7 @@ export function subscribeTableChannel(params: {
   if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', handleResume);
     window.addEventListener('pageshow', handleResume);
+    window.addEventListener('focus', handleResume);
     window.addEventListener('online', handleResume);
     window.addEventListener('pagehide', handlePageHide);
   }
@@ -491,6 +496,7 @@ export function subscribeTableChannel(params: {
       if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleResume);
         window.removeEventListener('pageshow', handleResume);
+        window.removeEventListener('focus', handleResume);
         window.removeEventListener('online', handleResume);
         window.removeEventListener('pagehide', handlePageHide);
       }

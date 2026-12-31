@@ -6,6 +6,8 @@ export interface PdfBook {
   fileSize: number;
   pageCount: number;
   blobId: string;
+  fileUrl?: string;
+  filePath?: string;
   lastPage: number;
   addedAt: number;
 }

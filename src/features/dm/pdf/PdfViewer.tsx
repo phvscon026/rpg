@@ -1,9 +1,10 @@
-﻿import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { Loader2 } from 'lucide-react';
 import { PdfReaderCore } from '../../../components/pdf/PdfReaderCore';
-import { db } from '../../../db/database';
+import { db, saveBlob } from '../../../db/database';
+import { assetUrl } from '../../../utils/api';
 import type { PdfBook } from '../../../types';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -39,12 +40,22 @@ export function PdfViewer({
       .get(book.blobId)
       .then(async (record) => {
         if (cancelled) return;
-        if (!record) {
+        let buffer: ArrayBuffer;
+        if (record) {
+          buffer = await record.data.arrayBuffer();
+        } else if (book.fileUrl) {
+          // Baixa automaticamente do Supabase Storage (enviado por outro dispositivo) e salva no cache local
+          const res = await fetch(assetUrl(book.fileUrl));
+          if (!res.ok) throw new Error('Falha ao baixar PDF do armazenamento online.');
+          const blob = await res.blob();
+          if (cancelled) return;
+          await saveBlob(blob, book.blobId).catch(() => {});
+          buffer = await blob.arrayBuffer();
+        } else {
           setError('Arquivo PDF não encontrado no armazenamento local.');
           setLoading(false);
           return;
         }
-        const buffer = await record.data.arrayBuffer();
         if (cancelled) return;
         // AppSec (SEC-14): pdf.js v6 removeu a execução de JS embutido em PDF
         // (sem eval/new Function no worker) — worker local via import ?url.

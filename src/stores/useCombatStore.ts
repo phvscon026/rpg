@@ -3,6 +3,8 @@ import { create } from 'zustand';
 import { db } from '../db/database';
 import { postTableMessage } from '../lib/broadcast';
 import { getAbilityModifier } from '../lib/dnd5e';
+import { upsertCampaignInitiativeRemote } from '../services/supabase/sync';
+import { enqueueSyncMutation } from '../services/supabase/syncManager';
 import type { Character, Combatant, CombatSession, ConditionName, Monster } from '../types';
 
 interface CombatStoreState {
@@ -22,10 +24,37 @@ interface CombatStoreState {
   syncCharacterIntoCombat: (character: Character) => Promise<void>;
 }
 
+let combatSyncTimer: number | null = null;
+
 async function persistSession(session: CombatSession): Promise<CombatSession> {
   const updated = { ...session, updatedAt: Date.now() };
   await db.combats.put(updated);
   postTableMessage({ type: 'COMBAT_STATE', combat: updated });
+
+  if (combatSyncTimer) window.clearTimeout(combatSyncTimer);
+  combatSyncTimer = window.setTimeout(() => {
+    combatSyncTimer = null;
+    void upsertCampaignInitiativeRemote(updated.campaignId, updated)
+      .then((res) => {
+        if (!res.ok) {
+          enqueueSyncMutation({
+            entity: 'initiative',
+            op: 'upsert',
+            entityId: updated.campaignId,
+            payload: { campaignId: updated.campaignId, combat: updated },
+          });
+        }
+      })
+      .catch(() => {
+        enqueueSyncMutation({
+          entity: 'initiative',
+          op: 'upsert',
+          entityId: updated.campaignId,
+          payload: { campaignId: updated.campaignId, combat: updated },
+        });
+      });
+  }, 350);
+
   return updated;
 }
 

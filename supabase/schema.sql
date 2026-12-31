@@ -318,8 +318,17 @@ CREATE TABLE IF NOT EXISTS public.rulebooks (
   file_path text NOT NULL,
   uploaded_by text NOT NULL DEFAULT 'Mesa',
   bookmarks jsonb NOT NULL DEFAULT '[]'::jsonb,
-  created_at timestamptz NOT NULL DEFAULT now()
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE public.rulebooks
+  ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+
+DROP TRIGGER IF EXISTS trg_rulebooks_updated_at ON public.rulebooks;
+CREATE TRIGGER trg_rulebooks_updated_at
+  BEFORE UPDATE ON public.rulebooks
+  FOR EACH ROW EXECUTE FUNCTION public.mesaviva_set_updated_at();
 
 CREATE INDEX IF NOT EXISTS idx_rulebooks_campaign_id ON public.rulebooks(campaign_id);
 CREATE INDEX IF NOT EXISTS idx_rulebooks_session_code ON public.rulebooks(session_code);

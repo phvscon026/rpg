@@ -1,6 +1,15 @@
-import type { Campaign, Character, Note, TacticalMapData } from '../../types';
+import type { Campaign, Character, CombatSession, Monster, Note, TacticalMapData } from '../../types';
 import { isSupabaseConfigured, supabase } from './client';
 import { deleteAssets, extractStoragePathFromUrl } from './storage';
+
+/** Garante que URLs temporárias `blob:` ou `data:` NUNCA sejam persistidas no Supabase. */
+export function sanitizeRemoteAssetUrl(url?: string | null): string {
+  if (!url) return '';
+  const trimmed = url.trim();
+  if (!trimmed) return '';
+  if (/^(blob:|data:)/i.test(trimmed)) return '';
+  return trimmed;
+}
 
 export interface CharacterStoragePaths {
   avatarPath?: string;
@@ -110,20 +119,27 @@ export async function upsertCharacterRemote(params: {
     race: character.race || 'Humano',
     class_name: character.className || 'Guerreiro',
     level: character.level || 1,
-    data: cleanData,
-    avatar_url: character.avatarUrl || '',
+    data: {
+      ...cleanData,
+      avatarUrl: sanitizeRemoteAssetUrl(character.avatarUrl) || undefined,
+      tokenUrl: sanitizeRemoteAssetUrl(character.tokenUrl) || undefined,
+      portraitUrl: sanitizeRemoteAssetUrl(character.portraitUrl) || undefined,
+      organizationSymbolUrl: sanitizeRemoteAssetUrl(character.organizationSymbolUrl) || undefined,
+      pdfSheetUrl: sanitizeRemoteAssetUrl(character.pdfSheetUrl) || undefined,
+    },
+    avatar_url: sanitizeRemoteAssetUrl(character.avatarUrl),
     avatar_path: storagePaths?.avatarPath ?? extractStoragePathFromUrl(character.avatarUrl) ?? '',
-    token_url: character.tokenUrl || '',
+    token_url: sanitizeRemoteAssetUrl(character.tokenUrl),
     token_path: storagePaths?.tokenPath ?? extractStoragePathFromUrl(character.tokenUrl) ?? '',
-    portrait_url: character.portraitUrl || '',
+    portrait_url: sanitizeRemoteAssetUrl(character.portraitUrl),
     portrait_path:
       storagePaths?.portraitPath ?? extractStoragePathFromUrl(character.portraitUrl) ?? '',
-    symbol_url: character.organizationSymbolUrl || '',
+    symbol_url: sanitizeRemoteAssetUrl(character.organizationSymbolUrl),
     symbol_path:
       storagePaths?.symbolPath ??
       extractStoragePathFromUrl(character.organizationSymbolUrl) ??
       '',
-    pdf_sheet_url: character.pdfSheetUrl || '',
+    pdf_sheet_url: sanitizeRemoteAssetUrl(character.pdfSheetUrl),
     pdf_sheet_path:
       storagePaths?.pdfSheetPath ?? extractStoragePathFromUrl(character.pdfSheetUrl) ?? '',
     pdf_sheet_name: character.pdfSheetFileName || '',
@@ -239,8 +255,14 @@ export async function upsertMapRemote(
 
   const cleanData: Record<string, unknown> = {
     ...map,
+    imageUrl: sanitizeRemoteAssetUrl(map.imageUrl) || undefined,
     imageBlobId: undefined,
     fogMaskBlobId: undefined,
+    tokens: (map.tokens ?? []).map((t) => ({
+      ...t,
+      avatarBlobId: undefined,
+      imageUrl: sanitizeRemoteAssetUrl(t.imageUrl) || undefined,
+    })),
   };
   const resolvedImagePath = storagePaths?.imagePath ?? extractStoragePathFromUrl(map.imageUrl) ?? '';
   const resolvedGmToken = readPersistedGmToken(gmToken);
@@ -250,7 +272,7 @@ export async function upsertMapRemote(
     p_campaign_id: String(map.campaignId),
     p_map_id: String(map.id),
     p_name: map.name || 'Mapa Tático',
-    p_image_url: map.imageUrl || '',
+    p_image_url: sanitizeRemoteAssetUrl(map.imageUrl),
     p_image_path: resolvedImagePath,
     p_data: cleanData,
     p_gm_token: resolvedGmToken,
@@ -654,4 +676,156 @@ function mapRowToTacticalMap(row: {
     drawings: Array.isArray(raw.drawings) ? raw.drawings : [],
     updatedAt: row.updated_at ? new Date(row.updated_at).getTime() : Date.now(),
   };
+}
+
+/**
+ * Busca todas as campanhas acessíveis pelo usuário autenticado (com active_map_id e initiative_state).
+ */
+export async function fetchAllCampaignsRemote(): Promise<
+  Array<{ campaign: Campaign; initiativeState: CombatSession | null }>
+> {
+  if (!isSupabaseConfigured || !supabase) return [];
+
+  const { data, error } = await supabase
+    .from('campaigns')
+    .select('id, name, system, description, active_map_id, initiative_state, created_at, updated_at')
+    .order('updated_at', { ascending: false })
+    .limit(100);
+
+  if (error || !data) return [];
+
+  return data.map((row) => {
+    const campaign: Campaign = {
+      id: row.id,
+      name: row.name || 'Mesa de RPG',
+      system: row.system || 'D&D 5e',
+      description: row.description || '',
+      activeMapId: row.active_map_id ?? null,
+      createdAt: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
+      updatedAt: row.updated_at ? new Date(row.updated_at).getTime() : Date.now(),
+    };
+    const rawInit = row.initiative_state as Partial<CombatSession> | null;
+    const initiativeState: CombatSession | null =
+      rawInit && typeof rawInit === 'object' && Array.isArray(rawInit.combatants)
+        ? {
+            id: rawInit.id || `combat-${row.id}`,
+            campaignId: row.id,
+            active: Boolean(rawInit.active),
+            round: typeof rawInit.round === 'number' ? rawInit.round : 1,
+            turnIndex: typeof rawInit.turnIndex === 'number' ? rawInit.turnIndex : 0,
+            combatants: rawInit.combatants,
+            updatedAt: typeof rawInit.updatedAt === 'number' ? rawInit.updatedAt : campaign.updatedAt,
+          }
+        : null;
+    return { campaign, initiativeState };
+  });
+}
+
+/**
+ * Persiste o estado do rastreador de iniciativa na coluna `campaigns.initiative_state`.
+ */
+export async function upsertCampaignInitiativeRemote(
+  campaignId: string,
+  combat: CombatSession,
+): Promise<{ ok: boolean; error?: string }> {
+  if (!isSupabaseConfigured || !supabase || !campaignId) return { ok: true };
+
+  const cleanCombat: CombatSession = {
+    ...combat,
+    campaignId,
+    combatants: combat.combatants.map((c) => ({
+      ...c,
+      avatarBlobId: undefined,
+    })),
+  };
+
+  const { error } = await supabase
+    .from('campaigns')
+    .update({ initiative_state: cleanCombat })
+    .eq('id', campaignId);
+
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+  return { ok: true };
+}
+
+/**
+ * Busca todos os monstros do bestiário de uma campanha no Postgres.
+ */
+export async function fetchCampaignMonstersRemote(campaignId: string): Promise<Monster[]> {
+  if (!isSupabaseConfigured || !supabase || !campaignId) return [];
+
+  const { data, error } = await supabase
+    .from('monsters')
+    .select('id, campaign_id, name, data, token_url, updated_at')
+    .eq('campaign_id', campaignId)
+    .order('name', { ascending: true });
+
+  if (error || !data) return [];
+
+  return data.map((row) => {
+    const raw = (row.data ?? {}) as Partial<Monster>;
+    return {
+      ...(raw as Monster),
+      id: row.id,
+      campaignId: row.campaign_id || campaignId,
+      name: row.name || raw.name || 'Criatura',
+      size: raw.size ?? 'Médio',
+      type: raw.type ?? 'Criatura',
+      alignment: raw.alignment ?? 'Imparcial',
+      armorClass: raw.armorClass ?? 12,
+      hpMax: raw.hpMax ?? 15,
+      hpFormula: raw.hpFormula ?? '2d8+6',
+      speed: raw.speed ?? '9 m',
+      abilities: raw.abilities ?? { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
+      challengeRating: raw.challengeRating ?? '1',
+      traits: Array.isArray(raw.traits) ? raw.traits : [],
+      actions: Array.isArray(raw.actions) ? raw.actions : [],
+      tokenColor: raw.tokenColor ?? '#B83E3A',
+      updatedAt: row.updated_at ? new Date(row.updated_at).getTime() : Date.now(),
+    };
+  });
+}
+
+/**
+ * Salva (upsert) um monstro no Postgres (zero Base64 / zero blob:).
+ */
+export async function upsertMonsterRemote(monster: Monster): Promise<{ ok: boolean; error?: string }> {
+  if (!isSupabaseConfigured || !supabase || !monster.campaignId) return { ok: true };
+
+  const cleanData: Record<string, unknown> = {
+    ...monster,
+    avatarBlobId: undefined,
+  };
+
+  const { error } = await supabase.from('monsters').upsert(
+    {
+      id: monster.id,
+      campaign_id: monster.campaignId,
+      name: monster.name || 'Criatura',
+      data: cleanData,
+      token_url: '',
+      token_path: '',
+    },
+    { onConflict: 'id' },
+  );
+
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+  return { ok: true };
+}
+
+/**
+ * Remove um monstro do Postgres.
+ */
+export async function deleteMonsterRemote(monsterId: string): Promise<{ ok: boolean; error?: string }> {
+  if (!isSupabaseConfigured || !supabase || !monsterId) return { ok: true };
+
+  const { error } = await supabase.from('monsters').delete().eq('id', monsterId);
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+  return { ok: true };
 }

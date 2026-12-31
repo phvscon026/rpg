@@ -40,6 +40,7 @@ import {
 import { useTableRoom } from '../../hooks/useTableRoom';
 import { formatSupabaseError } from '../../services/supabase/client';
 import { createTableSession, joinTableSession } from '../../services/supabase/sessions';
+import { useSyncStatusStore } from '../../services/supabase/syncManager';
 import { useSessionStore } from '../../stores/useSessionStore';
 import { generateUUID } from '../../utils/uuid';
 import { BestiaryPanel } from '../dm/bestiary/BestiaryPanel';
@@ -64,6 +65,8 @@ export function TableRoomPage() {
   const { setGmSession, setPlayerSession, playerName } = useSessionStore();
 
   const room = useTableRoom(campaignId);
+  const syncStatus = useSyncStatusStore((s) => s.status);
+  const pendingSyncCount = useSyncStatusStore((s) => s.pendingCount);
 
   const [gmTab, setGmTab] = useState<GmRoomTab>('map');
   const [playerTab, setPlayerTab] = useState<PlayerRoomTab>('map');
@@ -653,20 +656,29 @@ export function TableRoomPage() {
                 </span>
 
                 <span className="inline-flex items-center gap-1">
-                  {room.connectionState === 'online' ? (
+                  {syncStatus === 'offline' || room.connectionState === 'offline' ? (
                     <>
-                      <Wifi className="w-3 h-3" style={{ color: 'var(--room-success)' }} />
-                      <span>Online</span>
+                      <WifiOff className="w-3 h-3" />
+                      <span>
+                        {pendingSyncCount > 0
+                          ? `Offline (${pendingSyncCount} pendentes)`
+                          : 'Offline'}
+                      </span>
                     </>
-                  ) : room.connectionState === 'reconnecting' ? (
+                  ) : syncStatus === 'syncing' ? (
+                    <>
+                      <Loader2 className="w-3 h-3 animate-spin" style={{ color: 'var(--room-accent)' }} />
+                      <span>Sincronizando...</span>
+                    </>
+                  ) : room.connectionState === 'reconnecting' || syncStatus === 'reconnecting' ? (
                     <>
                       <Loader2 className="w-3 h-3 animate-spin" />
-                      <span>Reconectando</span>
+                      <span>Reconectando...</span>
                     </>
                   ) : (
                     <>
-                      <WifiOff className="w-3 h-3" />
-                      <span>Offline</span>
+                      <Wifi className="w-3 h-3" style={{ color: 'var(--room-success)' }} />
+                      <span>Sincronizado</span>
                     </>
                   )}
                 </span>

@@ -34,6 +34,7 @@ import {
   fetchMapByIdRemote,
   upsertCharacterRemote,
 } from '../services/supabase/sync';
+import { pullFullStateFromSupabase } from '../services/supabase/syncManager';
 import { useCombatStore } from '../stores/useCombatStore';
 import { useSessionStore } from '../stores/useSessionStore';
 import { createBlankCharacter } from '../features/player/useCharacterSync';
@@ -93,6 +94,7 @@ export function useTableRoom(campaignId: string | undefined): TableRoomState {
   const [lastDiceRoll, setLastDiceRoll] = useState<TableDiceRollEvent | null>(null);
   const [roomNotice] = useState<string | null>(null);
   const [leaveNotice, setLeaveNotice] = useState<string | null>(null);
+  const [reconnectNonce, setReconnectNonce] = useState(0);
 
   const controllerRef = useRef<TableChannelController | null>(null);
   const liveUpdatesCacheRef = useRef<Map<string, CharacterLiveUpdatedEvent>>(new Map());
@@ -408,6 +410,14 @@ export function useTableRoom(campaignId: string | undefined): TableRoomState {
               !isSupabaseConfigured ? 'offline' : isConn ? 'online' : 'reconnecting',
             );
           },
+          onNeedReconnect: () => {
+            setConnectionState('reconnecting');
+            setReconnectNonce((n) => n + 1);
+            void pullFullStateFromSupabase({
+              activeCampaignId: campaignId,
+              isPlayerRole: role === 'player',
+            });
+          },
           onPlayersChange: (players) => {
             setOnlinePlayers(mergeWithLiveCache(players));
           },
@@ -630,7 +640,7 @@ export function useTableRoom(campaignId: string | undefined): TableRoomState {
         void controller.unsubscribe();
       }
     };
-  }, [status, campaignId, roomCode, role, playerId, sessionCharacterId]);
+  }, [status, campaignId, roomCode, role, playerId, sessionCharacterId, reconnectNonce]);
 
   const publishLiveCharacterUpdate = useCallback(
     async (character: Character) => {

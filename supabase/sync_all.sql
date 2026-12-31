@@ -225,8 +225,17 @@ CREATE TABLE IF NOT EXISTS public.rulebooks (
   file_path text NOT NULL,
   uploaded_by text NOT NULL DEFAULT 'Mesa',
   bookmarks jsonb NOT NULL DEFAULT '[]'::jsonb,
-  created_at timestamptz NOT NULL DEFAULT now()
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE public.rulebooks
+  ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+
+DROP TRIGGER IF EXISTS trg_rulebooks_updated_at ON public.rulebooks;
+CREATE TRIGGER trg_rulebooks_updated_at
+  BEFORE UPDATE ON public.rulebooks
+  FOR EACH ROW EXECUTE FUNCTION public.mesaviva_set_updated_at();
 
 CREATE INDEX IF NOT EXISTS idx_rulebooks_campaign_id ON public.rulebooks(campaign_id);
 CREATE INDEX IF NOT EXISTS idx_rulebooks_session_code ON public.rulebooks(session_code);
@@ -2135,11 +2144,13 @@ END;
 $$;
 
 -- REPLICA IDENTITY FULL: garante que os eventos postgres_changes dos canais
--- Realtime (rulebooks, maps, characters — assinados em src/services/supabase/realtime.ts)
--- entreguem a linha COMPLETA em INSERT/UPDATE/DELETE. Idempotente.
-ALTER TABLE public.rulebooks REPLICA IDENTITY FULL;
+-- Realtime (campaigns, maps, characters, monsters, rulebooks) entreguem
+-- a linha COMPLETA (id e campaign_id) em INSERT/UPDATE/DELETE para PC e Mobile. Idempotente.
+ALTER TABLE public.campaigns REPLICA IDENTITY FULL;
 ALTER TABLE public.maps REPLICA IDENTITY FULL;
 ALTER TABLE public.characters REPLICA IDENTITY FULL;
+ALTER TABLE public.monsters REPLICA IDENTITY FULL;
+ALTER TABLE public.rulebooks REPLICA IDENTITY FULL;
 
 
 -- =============================================================================

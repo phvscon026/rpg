@@ -5,6 +5,8 @@ import { motion } from 'framer-motion';
 import { BookMarked, Plus, Search, Skull, Trash2, Upload } from 'lucide-react';
 import { Badge, Button, Card, getStaggerDelay, MOTION_EASE } from '../../../components/ui';
 import { db } from '../../../db/database';
+import { deleteMonsterRemote, upsertMonsterRemote } from '../../../services/supabase/sync';
+import { enqueueSyncMutation } from '../../../services/supabase/syncManager';
 import { useCombatStore } from '../../../stores/useCombatStore';
 import type { Monster } from '../../../types';
 import { MonsterCard } from './MonsterCard';
@@ -46,9 +48,22 @@ export function BestiaryPanel({ campaignId }: BestiaryPanelProps) {
     setOpenIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   }
 
+  async function syncMonsterUpsert(monster: Monster) {
+    const res = await upsertMonsterRemote(monster).catch(() => ({ ok: false }));
+    if (!res.ok) {
+      enqueueSyncMutation({
+        entity: 'monster',
+        op: 'upsert',
+        entityId: monster.id,
+        payload: monster,
+      });
+    }
+  }
+
   async function handleSaveMonster(monster: Monster) {
     await db.monsters.put(monster);
     setOpenIds((prev) => (prev.includes(monster.id) ? prev : [...prev, monster.id]));
+    void syncMonsterUpsert(monster);
   }
 
   async function handleDuplicate(monster: Monster) {
@@ -60,11 +75,21 @@ export function BestiaryPanel({ campaignId }: BestiaryPanelProps) {
     };
     await db.monsters.add(copy);
     setOpenIds((prev) => [...prev, copy.id]);
+    void syncMonsterUpsert(copy);
   }
 
   async function handleDelete(id: string) {
     setOpenIds((prev) => prev.filter((x) => x !== id));
     await db.monsters.delete(id);
+    const res = await deleteMonsterRemote(id).catch(() => ({ ok: false }));
+    if (!res.ok) {
+      enqueueSyncMutation({
+        entity: 'monster',
+        op: 'delete',
+        entityId: id,
+        payload: null,
+      });
+    }
   }
 
   async function handleImportJson(e: React.ChangeEvent<HTMLInputElement>) {
@@ -101,6 +126,7 @@ export function BestiaryPanel({ campaignId }: BestiaryPanelProps) {
           updatedAt: now,
         };
         await db.monsters.add(imported);
+        void syncMonsterUpsert(imported);
       }
     } catch {
       alert('Arquivo JSON inválido para importação de monstros.');

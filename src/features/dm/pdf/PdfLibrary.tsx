@@ -1,9 +1,16 @@
 import { generateUUID } from '../../../utils/uuid';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { BookOpen, FileUp, Loader2, Plus, Trash2, X } from 'lucide-react';
 import { Button, Card, Modal } from '../../../components/ui';
 import { db, saveBlob } from '../../../db/database';
+import { isSupabaseConfigured } from '../../../services/supabase/client';
+import {
+  deleteSessionRulebook,
+  listSessionRulebooks,
+  uploadSessionRulebook,
+} from '../../../services/supabase/sessions';
+import { useSessionStore } from '../../../stores/useSessionStore';
 import type { PdfBook } from '../../../types';
 import { PdfViewer } from './PdfViewer';
 import { BookmarkPanel } from './BookmarkPanel';
@@ -38,27 +45,81 @@ export function PdfLibrary({ campaignId, heightClassName }: PdfLibraryProps) {
     [campaignId],
   );
 
+  // Sincroniza livros salvos no Supabase (`public.rulebooks`) com o cache IndexedDB local (PC <-> Mobile)
+  useEffect(() => {
+    if (!isSupabaseConfigured || !campaignId) return;
+    let cancelled = false;
+    void listSessionRulebooks(campaignId)
+      .then(async (remoteList) => {
+        if (cancelled) return;
+        for (const rb of remoteList) {
+          const existing = await db.pdfBooks.get(rb.id);
+          await db.pdfBooks.put({
+            id: rb.id,
+            campaignId: rb.campaignId || campaignId,
+            title: rb.title,
+            fileName: rb.fileName,
+            fileSize: existing?.fileSize ?? 0,
+            pageCount: existing?.pageCount ?? 1,
+            blobId: existing?.blobId ?? `pdf-cache-${rb.id}`,
+            fileUrl: rb.pdfUrl,
+            filePath: rb.filePath,
+            lastPage: existing?.lastPage ?? 1,
+            addedAt: existing?.addedAt ?? rb.addedAt,
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [campaignId]);
+
   async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files ?? []);
     if (files.length === 0) return;
     setUploading(true);
     try {
+      const { roomCode } = useSessionStore.getState();
       let lastAdded: PdfBook | null = null;
       for (const file of files) {
-        const blobId = await saveBlob(file);
+        let remoteId: string | null = null;
+        let remoteUrl: string | undefined;
+        let remotePath: string | undefined;
+
+        if (isSupabaseConfigured) {
+          try {
+            const uploaded = await uploadSessionRulebook({
+              campaignId,
+              roomCode: roomCode ?? '',
+              file,
+              uploadedBy: 'Mestre',
+            });
+            remoteId = uploaded.id;
+            remoteUrl = uploaded.pdfUrl;
+            remotePath = uploaded.filePath;
+          } catch (err) {
+            console.warn('[ProjetoRPG] Upload de PDF ficou apenas offline:', err);
+          }
+        }
+
+        const bookId = remoteId ?? `pdf-${generateUUID().slice(0, 8)}`;
+        const blobId = await saveBlob(file, `pdf-cache-${bookId}`);
         const title = file.name.replace(/\.pdf$/i, '');
         const book: PdfBook = {
-          id: `pdf-${generateUUID().slice(0, 8)}`,
+          id: bookId,
           campaignId,
           title,
           fileName: file.name,
           fileSize: file.size,
           pageCount: 1,
           blobId,
+          fileUrl: remoteUrl,
+          filePath: remotePath,
           lastPage: 1,
           addedAt: Date.now(),
         };
-        await db.pdfBooks.add(book);
+        await db.pdfBooks.put(book);
         lastAdded = book;
       }
       if (lastAdded) openBookInTab(lastAdded);
@@ -92,6 +153,18 @@ export function PdfLibrary({ campaignId, heightClassName }: PdfLibraryProps) {
     setDeleting(true);
     const book = deleteTarget;
     try {
+      if (isSupabaseConfigured && (book.fileUrl || book.filePath)) {
+        const { gmToken, roomCode } = useSessionStore.getState();
+        await deleteSessionRulebook({
+          campaignId,
+          rulebookId: book.id,
+          gmToken,
+          sessionCode: roomCode,
+        }).catch((err) => {
+          console.warn('[ProjetoRPG] Aviso ao remover PDF no Supabase:', err);
+        });
+      }
+
       closeTab(book.id);
       await db.transaction('rw', [db.pdfBooks, db.pdfBookmarks, db.blobs], async () => {
         await db.pdfBooks.delete(book.id);
@@ -99,7 +172,7 @@ export function PdfLibrary({ campaignId, heightClassName }: PdfLibraryProps) {
         await db.blobs.delete(book.blobId);
       });
       setDeleteTarget(null);
-      showNotice(`PDF "${book.title}" removido da biblioteca local.`);
+      showNotice(`PDF "${book.title}" removido.`);
     } finally {
       setDeleting(false);
     }

@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ProtectedRoute } from './components/ProtectedRoute';
-import { AuthProvider } from './contexts/AuthContext';
+import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ensureSeedData } from './db/seed';
 import { validateGmToken } from './services/supabase/sessions';
+import { startGlobalSyncManager } from './services/supabase/syncManager';
 import { useSessionStore } from './stores/useSessionStore';
 import { AuthPage } from './features/auth/AuthPage';
 import { HomePage } from './features/home/HomePage';
@@ -45,6 +46,23 @@ function RequireGmRoute({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+function GlobalSyncBridge() {
+  const { user } = useAuth();
+
+  useEffect(() => {
+    if (!user) return;
+    return startGlobalSyncManager(() => {
+      const st = useSessionStore.getState();
+      return {
+        campaignId: st.activeCampaignId,
+        isPlayerRole: st.role === 'player',
+      };
+    });
+  }, [user]);
+
+  return null;
+}
+
 export function App() {
   const [ready, setReady] = useState(false);
   const { activeCampaignId, setActiveCampaignId } = useSessionStore();
@@ -78,6 +96,7 @@ export function App() {
 
   return (
     <AuthProvider>
+      <GlobalSyncBridge />
       <BrowserRouter>
         <Routes>
           {/* Rotas públicas */}
