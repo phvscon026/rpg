@@ -1,4 +1,4 @@
-﻿import { generateUUID } from '../../utils/uuid';
+import { generateUUID } from '../../utils/uuid';
 import { assetUrl } from '../../utils/api';
 import { downloadBlobSafely } from '../../utils/platform';
 import { useEffect, useRef, useState } from 'react';
@@ -29,7 +29,7 @@ import {
 } from 'lucide-react';
 import { PdfReaderCore } from '../../components/pdf/PdfReaderCore';
 import type { RenderedPageContext } from '../../components/pdf/PdfPageCanvas';
-import { Badge, Button, Card } from '../../components/ui';
+import { Badge, Button, Card, Modal } from '../../components/ui';
 import { db } from '../../db/database';
 import { removeCharacterPdfSheet, saveCharacterPdfSheet } from '../../db/characters';
 import type { Character } from '../../types';
@@ -358,6 +358,8 @@ export function PdfSheetEditor({ character, onCharacterUpdated }: PdfSheetEditor
 
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [removingPdf, setRemovingPdf] = useState(false);
+  const [removeModalOpen, setRemoveModalOpen] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -508,18 +510,32 @@ export function PdfSheetEditor({ character, onCharacterUpdated }: PdfSheetEditor
     }
   }
 
-  async function handleRemovePdf() {
-    setLoading(true);
+  async function handleConfirmRemovePdf() {
+    if (removingPdf) return;
+    setRemovingPdf(true);
     try {
+      if (pdfJsDoc) {
+        const docToCleanup = pdfJsDoc;
+        setPdfJsDoc(null);
+        void docToCleanup.cleanup().catch(() => {});
+      }
       const updated = await removeCharacterPdfSheet(character);
       onCharacterUpdated?.(updated);
       setRawBytes(null);
-      setPdfJsDoc(null);
       setFreeAnnotations([]);
       setHasUnsavedChanges(false);
-      setStatusMsg({ ok: true, text: 'PDF desvinculado desta ficha.' });
+      setRemoveModalOpen(false);
+      setStatusMsg({
+        ok: true,
+        text: 'Arquivo PDF removido. Todos os dados da sua ficha D&D 5e foram mantidos.',
+      });
+    } catch (err) {
+      setStatusMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Erro ao remover PDF da ficha.',
+      });
     } finally {
-      setLoading(false);
+      setRemovingPdf(false);
     }
   }
 
@@ -835,11 +851,14 @@ export function PdfSheetEditor({ character, onCharacterUpdated }: PdfSheetEditor
             </Button>
             <button
               type="button"
-              onClick={handleRemovePdf}
-              title="Remover PDF vinculado"
-              className="h-8 w-8 rounded-md bg-inset border border-strong text-ink-secondary hover:text-[#E88A87] hover:bg-crimson-soft hover:border-crimson flex items-center justify-center cursor-pointer"
+              onClick={() => setRemoveModalOpen(true)}
+              disabled={removingPdf}
+              title="Remover PDF anexado à ficha"
+              aria-label="Remover PDF anexado à ficha"
+              className="h-8 px-2.5 rounded-md bg-crimson-soft border border-crimson text-[#E88A87] hover:bg-crimson hover:text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
             >
               <Trash2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Remover PDF</span>
             </button>
             <input
               ref={fileInputRef}
@@ -890,7 +909,7 @@ export function PdfSheetEditor({ character, onCharacterUpdated }: PdfSheetEditor
       </Card>
 
       {/* Motor Compartilhado de Leitura + Overlay de Edição por Página */}
-      <Card className="overflow-hidden h-[72vh] min-h-[520px] flex flex-col">
+      <Card className="overflow-hidden h-[72dvh] min-h-[520px] flex flex-col">
         {loading || !pdfJsDoc ? (
           <div className="flex-1 flex items-center justify-center gap-2 text-sm text-ink-secondary bg-canvas">
             <Loader2 className="w-5 h-5 animate-spin text-brass" />
@@ -937,6 +956,58 @@ export function PdfSheetEditor({ character, onCharacterUpdated }: PdfSheetEditor
           />
         )}
       </Card>
+
+      {/* Modal de Confirmação para Remover PDF Anexado da Ficha */}
+      <Modal
+        open={removeModalOpen}
+        onClose={() => {
+          if (!removingPdf) setRemoveModalOpen(false);
+        }}
+        title="Remover PDF da Ficha"
+        subtitle="Confirme a remoção do arquivo PDF anexado."
+        size="sm"
+      >
+        <div className="space-y-4">
+          <div className="p-3 rounded-md bg-inset border border-subtle space-y-1">
+            <div className="text-sm font-bold text-ink break-words">
+              {character.pdfSheetFileName || 'Ficha.pdf'}
+            </div>
+            <div className="text-xs text-ink-secondary">Personagem: {character.name}</div>
+          </div>
+
+          <p className="text-xs text-ink-secondary leading-relaxed">
+            <strong className="text-ink">Apenas o arquivo PDF anexado será removido</strong>{' '}
+            (do navegador e do armazenamento online). Todos os dados editáveis da ficha D&amp;D 5e
+            (atributos, perícias, PV, magias e anotações) permanecerão intactos.
+          </p>
+
+          <div className="flex justify-end gap-2 pt-1">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={removingPdf}
+              onClick={() => setRemoveModalOpen(false)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              disabled={removingPdf}
+              icon={
+                removingPdf ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )
+              }
+              onClick={() => void handleConfirmRemovePdf()}
+            >
+              {removingPdf ? 'Removendo...' : 'Remover PDF'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

@@ -1,15 +1,19 @@
-﻿import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { BookOpen, FileUp, Loader2 } from 'lucide-react';
+import type { RealtimeChannel } from '@supabase/supabase-js';
+import { BookOpen, FileUp, Loader2, Trash2 } from 'lucide-react';
 import { PdfReaderCore } from '../../components/pdf/PdfReaderCore';
+import { Button, Modal } from '../../components/ui';
 import { isSupabaseConfigured, supabase } from '../../services/supabase/client';
 import { broadcastToTable } from '../../services/supabase/realtime';
 import {
+  deleteSessionRulebook,
   listSessionRulebooks,
   uploadSessionRulebook,
   type SharedRulebookItem,
 } from '../../services/supabase/sessions';
+import { useSessionStore } from '../../stores/useSessionStore';
 import { assetUrl } from '../../utils/api';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -30,6 +34,11 @@ export function SessionPdfLibrary({
   onNotify,
 }: SessionPdfLibraryProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const channelRef = useRef<RealtimeChannel | null>(null);
+  const activePdfIdRef = useRef<string | null>(null);
+  const pdfDocRef = useRef<pdfjsLib.PDFDocumentProxy | null>(null);
+  const recentlyDeletedIdsRef = useRef<Set<string>>(new Set());
+
   const [pdfs, setPdfs] = useState<SharedPdfItem[]>([]);
   const [selectedPdfId, setSelectedPdfId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -38,7 +47,56 @@ export function SessionPdfLibrary({
   const [loadingDoc, setLoadingDoc] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
 
+  // Estado de confirmação de remoção de PDF
+  const [deleteTarget, setDeleteTarget] = useState<SharedPdfItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
   const activePdf = pdfs.find((p) => p.id === selectedPdfId) ?? pdfs[0] ?? null;
+
+  useEffect(() => {
+    activePdfIdRef.current = activePdf?.id ?? null;
+  }, [activePdf?.id]);
+
+  useEffect(() => {
+    pdfDocRef.current = pdfDoc;
+  }, [pdfDoc]);
+
+  const applyRemoteDeletion = useCallback(
+    (deletedId: string, silentIfLocal = false) => {
+      if (!deletedId) return;
+      const wasLocal = recentlyDeletedIdsRef.current.has(deletedId);
+      if (wasLocal) {
+        recentlyDeletedIdsRef.current.delete(deletedId);
+        if (silentIfLocal) return;
+      }
+
+      const wasViewing = activePdfIdRef.current === deletedId;
+      if (wasViewing && pdfDocRef.current) {
+        const docToCleanup = pdfDocRef.current;
+        pdfDocRef.current = null;
+        setPdfDoc(null);
+        void docToCleanup.cleanup().catch(() => {});
+      }
+
+      let removedAny = false;
+      setPdfs((prev) => {
+        if (!prev.some((p) => p.id === deletedId)) return prev;
+        removedAny = true;
+        const remaining = prev.filter((p) => p.id !== deletedId);
+        if (wasViewing || selectedPdfId === deletedId) {
+          setSelectedPdfId(remaining[0]?.id ?? null);
+        }
+        return remaining;
+      });
+
+      setDeleteTarget((cur) => (cur?.id === deletedId ? null : cur));
+
+      if (removedAny && !wasLocal) {
+        onNotify?.('O PDF foi removido da sessão.');
+      }
+    },
+    [onNotify, selectedPdfId],
+  );
 
   useEffect(() => {
     let mounted = true;
@@ -50,6 +108,8 @@ export function SessionPdfLibrary({
         setPdfs(list);
         if (list.length > 0) {
           setSelectedPdfId((cur) => cur ?? list[0].id);
+        } else {
+          setSelectedPdfId(null);
         }
       })
       .finally(() => {
@@ -101,16 +161,45 @@ export function SessionPdfLibrary({
           onNotify?.(`Novo livro disponível: "${item.title}"`);
         },
       )
+      .on(
+        'postgres_changes',
+        {
+          event: 'DELETE',
+          schema: 'public',
+          table: 'rulebooks',
+          filter: `campaign_id=eq.${campaignId}`,
+        },
+        (change) => {
+          const oldRow = change.old as { id?: string };
+          if (oldRow?.id) {
+            applyRemoteDeletion(oldRow.id, true);
+          }
+        },
+      )
+      .on('broadcast', { event: 'rulebook:deleted' }, ({ payload }) => {
+        const evt = payload as { rulebookId?: string; campaignId?: string } | undefined;
+        if (evt?.rulebookId && (!evt.campaignId || evt.campaignId === campaignId)) {
+          applyRemoteDeletion(evt.rulebookId, true);
+        }
+      })
       .subscribe();
+
+    channelRef.current = channel;
 
     return () => {
       mounted = false;
+      channelRef.current = null;
       void supabase?.removeChannel(channel);
     };
-  }, [roomCode, campaignId]);
+  }, [roomCode, campaignId, applyRemoteDeletion]);
 
   useEffect(() => {
     if (!activePdf?.pdfUrl) {
+      if (pdfDocRef.current) {
+        const oldDoc = pdfDocRef.current;
+        pdfDocRef.current = null;
+        void oldDoc.cleanup().catch(() => {});
+      }
       setPdfDoc(null);
       return;
     }
@@ -176,6 +265,59 @@ export function SessionPdfLibrary({
     }
   }
 
+  async function handleConfirmDeletePdf() {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
+    const target = deleteTarget;
+    try {
+      const { gmToken } = useSessionStore.getState();
+      await deleteSessionRulebook({
+        campaignId,
+        rulebookId: target.id,
+        gmToken,
+        sessionCode: roomCode,
+      });
+
+      // Marca como remoção local para evitar toast duplicado ao receber o evento de volta
+      recentlyDeletedIdsRef.current.add(target.id);
+
+      // Libera memória do pdfjs-dist imediatamente se este livro estiver aberto
+      if (activePdf?.id === target.id && pdfDocRef.current) {
+        const docToCleanup = pdfDocRef.current;
+        pdfDocRef.current = null;
+        setPdfDoc(null);
+        void docToCleanup.cleanup().catch(() => {});
+      }
+
+      const remaining = pdfs.filter((p) => p.id !== target.id);
+      setPdfs(remaining);
+      if (selectedPdfId === target.id || activePdf?.id === target.id) {
+        setSelectedPdfId(remaining[0]?.id ?? null);
+      }
+      setDeleteTarget(null);
+
+      // Broadcast em tempo real para todos na sala (mesa:${campaignId}, código e canal rulebooks:${campaignId})
+      const payload = { rulebookId: target.id, campaignId };
+      void broadcastToTable(campaignId, 'rulebook:deleted', payload);
+      if (roomCode) {
+        void broadcastToTable(roomCode, 'rulebook:deleted', payload);
+      }
+      if (channelRef.current) {
+        void channelRef.current.send({
+          type: 'broadcast',
+          event: 'rulebook:deleted',
+          payload,
+        });
+      }
+
+      onNotify?.(`Livro "${target.title}" removido da sessão.`);
+    } catch (err) {
+      onNotify?.(err instanceof Error ? err.message : 'Erro ao remover arquivo PDF.');
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   return (
     <div className="space-y-3">
       {/* Barra superior de Livros da Sessão */}
@@ -187,45 +329,85 @@ export function SessionPdfLibrary({
 
           {pdfs.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
-              {pdfs.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setSelectedPdfId(p.id)}
-                  className={`px-2.5 py-1 rounded-md text-xs font-semibold border cursor-pointer transition-colors ${
-                    activePdf?.id === p.id
-                      ? 'bg-accent-soft border-accent text-accent-text'
-                      : 'bg-canvas border-subtle text-ink-secondary hover:border-strong'
-                  }`}
-                >
-                  {p.title}
-                </button>
-              ))}
+              {pdfs.map((p) => {
+                const isSelected = activePdf?.id === p.id;
+                return (
+                  <div
+                    key={p.id}
+                    className={`inline-flex items-center rounded-md border transition-colors ${
+                      isSelected
+                        ? 'bg-accent-soft border-accent text-accent-text'
+                        : 'bg-canvas border-subtle text-ink-secondary hover:border-strong'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPdfId(p.id)}
+                      className="px-2.5 py-1.5 text-xs font-semibold cursor-pointer max-w-[180px] truncate"
+                    >
+                      {p.title}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDeleteTarget(p);
+                      }}
+                      title={`Remover "${p.title}"`}
+                      aria-label={`Remover livro ${p.title}`}
+                      className="pr-2 pl-1 py-1.5 text-ink-muted hover:text-[var(--danger-text)] cursor-pointer flex items-center justify-center"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
 
-        <button
-          type="button"
-          disabled={uploading}
-          onClick={() => fileInputRef.current?.click()}
-          className="h-9 px-3.5 rounded-md bg-accent hover:bg-accent-hover text-accent-contrast text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-        >
-          {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileUp className="w-4 h-4" />}
-          <span>{uploading ? 'Enviando...' : 'Subir Livro PDF'}</span>
-        </button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="application/pdf,.pdf"
-          className="hidden"
-          onChange={handleUploadPdf}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          {activePdf && (
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => setDeleteTarget(activePdf)}
+              title={`Remover "${activePdf.title}" da sessão`}
+              className="h-9 px-3 rounded-md bg-crimson-soft border border-crimson text-[var(--danger-text)] hover:bg-crimson hover:text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Remover PDF</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            disabled={uploading}
+            onClick={() => fileInputRef.current?.click()}
+            className="h-9 px-3.5 rounded-md bg-accent hover:bg-accent-hover text-accent-contrast text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+          >
+            {uploading ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <FileUp className="w-4 h-4" />
+            )}
+            <span>{uploading ? 'Enviando...' : 'Subir Livro PDF'}</span>
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/pdf,.pdf"
+            className="hidden"
+            onChange={handleUploadPdf}
+          />
+        </div>
       </div>
 
       {/* Leitor de PDF completo */}
       {loadingList ? (
-        <div className="py-16 text-center text-sm text-ink-muted">Carregando livros da sessão...</div>
+        <div className="py-16 text-center text-sm text-ink-muted">
+          Carregando livros da sessão...
+        </div>
       ) : !activePdf ? (
         <div className="py-14 px-6 rounded-lg bg-surface border border-dashed border-strong text-center space-y-3">
           <BookOpen className="w-8 h-8 text-accent mx-auto" />
@@ -242,7 +424,7 @@ export function SessionPdfLibrary({
           <Loader2 className="w-4 h-4 animate-spin" /> Abrindo "{activePdf.title}"...
         </div>
       ) : (
-        <div className="h-[calc(100vh-210px)] min-h-[540px] rounded-lg overflow-hidden border border-[#2D2924] bg-[#141210] text-[#F1ECE1]">
+        <div className="h-[calc(100dvh-210px)] min-h-[540px] rounded-lg overflow-hidden border border-[#2D2924] bg-[#141210] text-[#F1ECE1]">
           <PdfReaderCore
             pdfDoc={pdfDoc}
             page={currentPage}
@@ -251,6 +433,58 @@ export function SessionPdfLibrary({
           />
         </div>
       )}
+
+      {/* Modal de Confirmação de Remoção de Livro PDF */}
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          if (!deleting) setDeleteTarget(null);
+        }}
+        title="Remover Livro PDF"
+        subtitle="Confirme a remoção deste arquivo da sessão."
+        size="sm"
+      >
+        <div className="space-y-4">
+          <div className="p-3 rounded-md bg-inset border border-subtle space-y-1">
+            <div className="text-sm font-bold text-ink break-words">{deleteTarget?.title}</div>
+            {deleteTarget?.fileName && deleteTarget.fileName !== deleteTarget.title && (
+              <div className="text-xs text-ink-muted break-all">{deleteTarget.fileName}</div>
+            )}
+          </div>
+
+          <p className="text-xs text-ink-secondary leading-relaxed">
+            Este arquivo PDF será removido da sessão para{' '}
+            <strong className="text-ink">todos os participantes conectados</strong> (Mestre e
+            Jogadores) e apagado do armazenamento se não for usado em outra mesa.
+          </p>
+
+          <div className="flex justify-end gap-2 pt-1">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={deleting}
+              onClick={() => setDeleteTarget(null)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              disabled={deleting}
+              icon={
+                deleting ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )
+              }
+              onClick={() => void handleConfirmDeletePdf()}
+            >
+              {deleting ? 'Removendo...' : 'Remover PDF'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

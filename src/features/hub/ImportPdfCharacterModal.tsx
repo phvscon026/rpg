@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -6,6 +6,7 @@ import {
   FileUp,
   Loader2,
   Sparkles,
+  Trash2,
   X,
 } from 'lucide-react';
 import { ABILITY_LABELS, ABILITY_ORDER, formatModifier, getAbilityModifier } from '../../lib/dnd5e';
@@ -274,16 +275,27 @@ export function ImportPdfCharacterModal({
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedFile(null);
-                    setImportResult(null);
-                  }}
-                  className="text-[11px] font-bold underline shrink-0 cursor-pointer"
-                >
-                  Trocar PDF
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="text-[11px] font-bold underline cursor-pointer"
+                  >
+                    Trocar PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedFile(null);
+                      setImportResult(null);
+                    }}
+                    title="Remover arquivo PDF selecionado"
+                    className="h-7 px-2 rounded border border-crimson bg-crimson-soft text-[var(--danger-text)] hover:bg-crimson hover:text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Remover PDF</span>
+                  </button>
+                </div>
               </div>
 
               {/* Revisão Rápida: Identificação */}

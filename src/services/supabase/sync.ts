@@ -177,25 +177,54 @@ export async function deleteCharactersRemote(characterIds: string[]): Promise<vo
 }
 
 /**
- * Remove o PDF de ficha vinculado a um personagem no Postgres e no Storage.
+ * Remove o PDF de ficha vinculado a um personagem no Postgres e no Storage (somente se exclusivo).
+ * Falhas no Storage não bloqueiam a desvinculação no banco.
  */
 export async function removeCharacterPdfRemote(characterId: string): Promise<void> {
   if (!isSupabaseConfigured || !supabase) return;
 
   const { data } = await supabase
     .from('characters')
-    .select('pdf_sheet_path')
+    .select('pdf_sheet_path, data')
     .eq('id', characterId)
     .maybeSingle();
 
-  if (data?.pdf_sheet_path) {
-    await deleteAssets([data.pdf_sheet_path]);
-  }
+  const existingPath = data?.pdf_sheet_path?.trim() || '';
+  const cleanedData =
+    data?.data && typeof data.data === 'object'
+      ? {
+          ...(data.data as Record<string, unknown>),
+          pdfSheetUrl: undefined,
+          pdfSheetFileName: undefined,
+          pdfSheetBlobId: undefined,
+        }
+      : undefined;
 
   await supabase
     .from('characters')
-    .update({ pdf_sheet_url: '', pdf_sheet_path: '', pdf_sheet_name: '' })
+    .update({
+      pdf_sheet_url: '',
+      pdf_sheet_path: '',
+      pdf_sheet_name: '',
+      ...(cleanedData ? { data: cleanedData } : {}),
+    })
     .eq('id', characterId);
+
+  if (existingPath) {
+    try {
+      const { count } = await supabase
+        .from('characters')
+        .select('id', { count: 'exact', head: true })
+        .eq('pdf_sheet_path', existingPath)
+        .neq('id', characterId);
+
+      if (!count || count === 0) {
+        await deleteAssets([existingPath]);
+      }
+    } catch (storageErr) {
+      console.warn('[ProjetoRPG Storage] Aviso ao remover PDF da ficha no Storage:', storageErr);
+    }
+  }
 }
 
 /**

@@ -28,7 +28,8 @@ import {
   Wand2,
 } from 'lucide-react';
 import { db, saveBlob } from '../../db/database';
-import { saveCharacterPdfSheet } from '../../db/characters';
+import { removeCharacterPdfSheet, saveCharacterPdfSheet } from '../../db/characters';
+import { Button, Modal } from '../../components/ui';
 import {
   ABILITY_LABELS,
   ABILITY_ORDER,
@@ -85,6 +86,8 @@ export function Dnd5eSheetEditorPage() {
   const portraitInputRef = useRef<HTMLInputElement>(null);
   const symbolInputRef = useRef<HTMLInputElement>(null);
   const pdfImportRef = useRef<HTMLInputElement>(null);
+  const [removePdfModalOpen, setRemovePdfModalOpen] = useState(false);
+  const [removingPdf, setRemovingPdf] = useState(false);
 
   const character = useLiveQuery(
     () => (paramId ? db.characters.get(paramId) : undefined),
@@ -1815,14 +1818,31 @@ export function Dnd5eSheetEditorPage() {
                   visualizar/editar o PDF diretamente abaixo.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => pdfImportRef.current?.click()}
-                className="h-9 px-4 rounded-md bg-accent hover:bg-accent-hover text-accent-contrast text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <FileUp className="w-4 h-4" />
-                <span>Subir / Extrair PDF</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {(character.pdfSheetBlobId || character.pdfSheetUrl) && (
+                  <button
+                    type="button"
+                    disabled={removingPdf}
+                    onClick={() => setRemovePdfModalOpen(true)}
+                    className="h-9 px-3.5 rounded-md bg-crimson-soft border border-crimson text-[var(--danger-text)] hover:bg-crimson hover:text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    <span>Remover PDF</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => pdfImportRef.current?.click()}
+                  className="h-9 px-4 rounded-md bg-accent hover:bg-accent-hover text-accent-contrast text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <FileUp className="w-4 h-4" />
+                  <span>
+                    {character.pdfSheetBlobId || character.pdfSheetUrl
+                      ? 'Substituir PDF'
+                      : 'Subir / Extrair PDF'}
+                  </span>
+                </button>
+              </div>
               <input
                 ref={pdfImportRef}
                 type="file"
@@ -1837,11 +1857,79 @@ export function Dnd5eSheetEditorPage() {
             </div>
 
             <div className="rounded-lg bg-[#1A1815] p-3 text-[#F1ECE1]">
-              <PdfSheetEditor character={character} />
+              <PdfSheetEditor
+                character={character}
+                onCharacterUpdated={(updated) => {
+                  if (!updated.pdfSheetBlobId && !updated.pdfSheetUrl) {
+                    showToast('PDF removido. Dados da ficha D&D 5e mantidos intactos.');
+                  }
+                }}
+              />
             </div>
           </div>
         )}
       </main>
+
+      {/* Modal de Confirmação para Remover PDF da Ficha */}
+      <Modal
+        open={removePdfModalOpen}
+        onClose={() => {
+          if (!removingPdf) setRemovePdfModalOpen(false);
+        }}
+        title="Remover PDF Anexado"
+        subtitle="Apenas o arquivo PDF será removido desta ficha."
+        size="sm"
+      >
+        <div className="space-y-4">
+          <div className="p-3 rounded-md bg-inset border border-subtle space-y-1">
+            <div className="text-sm font-bold text-ink break-words">
+              {character.pdfSheetFileName || 'Ficha.pdf'}
+            </div>
+            <div className="text-xs text-ink-muted">Personagem: {character.name}</div>
+          </div>
+          <p className="text-xs text-ink-secondary leading-relaxed">
+            Apenas o arquivo PDF anexado será apagado (do navegador e do armazenamento online).
+            Todos os dados editáveis da ficha D&amp;D 5e permanecerão intactos.
+          </p>
+          <div className="flex justify-end gap-2 pt-1">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={removingPdf}
+              onClick={() => setRemovePdfModalOpen(false)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              disabled={removingPdf}
+              icon={
+                removingPdf ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )
+              }
+              onClick={async () => {
+                if (removingPdf) return;
+                setRemovingPdf(true);
+                try {
+                  await removeCharacterPdfSheet(character);
+                  setRemovePdfModalOpen(false);
+                  showToast('PDF removido. Dados da ficha D&D 5e mantidos intactos.');
+                } catch (err) {
+                  showToast(err instanceof Error ? err.message : 'Erro ao remover PDF.');
+                } finally {
+                  setRemovingPdf(false);
+                }
+              }}
+            >
+              {removingPdf ? 'Removendo...' : 'Remover PDF'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       {/* Toast */}
       {toast && (

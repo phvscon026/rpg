@@ -1,8 +1,8 @@
 import { generateUUID } from '../../../utils/uuid';
 import { useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { BookOpen, FileUp, Plus, Trash2, X } from 'lucide-react';
-import { Button, Card } from '../../../components/ui';
+import { BookOpen, FileUp, Loader2, Plus, Trash2, X } from 'lucide-react';
+import { Button, Card, Modal } from '../../../components/ui';
 import { db, saveBlob } from '../../../db/database';
 import type { PdfBook } from '../../../types';
 import { PdfViewer } from './PdfViewer';
@@ -22,6 +22,14 @@ export function PdfLibrary({ campaignId }: PdfLibraryProps) {
   const [openTabs, setOpenTabs] = useState<OpenPdfTab[]>([]);
   const [activeBookId, setActiveBookId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<PdfBook | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  function showNotice(msg: string) {
+    setNotice(msg);
+    window.setTimeout(() => setNotice((prev) => (prev === msg ? null : prev)), 3200);
+  }
 
   const books = useLiveQuery(
     () => db.pdfBooks.where('campaignId').equals(campaignId).reverse().sortBy('addedAt'),
@@ -76,13 +84,22 @@ export function PdfLibrary({ campaignId }: PdfLibraryProps) {
     });
   }
 
-  async function deleteBook(book: PdfBook) {
-    closeTab(book.id);
-    await db.transaction('rw', [db.pdfBooks, db.pdfBookmarks, db.blobs], async () => {
-      await db.pdfBooks.delete(book.id);
-      await db.pdfBookmarks.where('bookId').equals(book.id).delete();
-      await db.blobs.delete(book.blobId);
-    });
+  async function handleConfirmDeleteBook() {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
+    const book = deleteTarget;
+    try {
+      closeTab(book.id);
+      await db.transaction('rw', [db.pdfBooks, db.pdfBookmarks, db.blobs], async () => {
+        await db.pdfBooks.delete(book.id);
+        await db.pdfBookmarks.where('bookId').equals(book.id).delete();
+        await db.blobs.delete(book.blobId);
+      });
+      setDeleteTarget(null);
+      showNotice(`PDF "${book.title}" removido da biblioteca local.`);
+    } finally {
+      setDeleting(false);
+    }
   }
 
   function updateTab(bookId: string, patch: Partial<OpenPdfTab>) {
@@ -93,7 +110,7 @@ export function PdfLibrary({ campaignId }: PdfLibraryProps) {
   const activeBook = books?.find((b) => b.id === activeTab?.bookId) ?? null;
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-4 h-[calc(100vh-140px)] min-h-[540px]">
+    <div className="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-4 h-[calc(100dvh-140px)] min-h-[540px]">
       <Card className="flex flex-col overflow-hidden">
         <div className="p-3 border-b border-subtle flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -165,9 +182,13 @@ export function PdfLibrary({ campaignId }: PdfLibraryProps) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => deleteBook(book)}
-                    aria-label="Excluir PDF"
-                    className="p-1 rounded text-ink-muted hover:text-[#E88A87] opacity-70 group-hover:opacity-100 cursor-pointer"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDeleteTarget(book);
+                    }}
+                    title={`Remover "${book.title}"`}
+                    aria-label={`Remover PDF ${book.title}`}
+                    className="p-1.5 rounded text-ink-secondary hover:text-[#E88A87] hover:bg-crimson-soft cursor-pointer transition-colors shrink-0"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -250,6 +271,60 @@ export function PdfLibrary({ campaignId }: PdfLibraryProps) {
           </div>
         )}
       </Card>
+
+      {notice && (
+        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-lg bg-surface border border-brass text-xs font-semibold text-ink shadow-lg">
+          {notice}
+        </div>
+      )}
+
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          if (!deleting) setDeleteTarget(null);
+        }}
+        title="Remover Livro PDF"
+        subtitle="Confirme a remoção do arquivo da biblioteca offline."
+        size="sm"
+      >
+        <div className="space-y-4">
+          <div className="p-3 rounded-md bg-inset border border-subtle space-y-1">
+            <div className="text-sm font-bold text-ink break-words">{deleteTarget?.title}</div>
+            {deleteTarget?.fileName && deleteTarget.fileName !== deleteTarget.title && (
+              <div className="text-xs text-ink-muted break-all">{deleteTarget.fileName}</div>
+            )}
+          </div>
+          <p className="text-xs text-ink-secondary leading-relaxed">
+            O arquivo PDF e os marcadores de página salvos para este livro serão removidos
+            permanentemente do armazenamento local.
+          </p>
+          <div className="flex justify-end gap-2 pt-1">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={deleting}
+              onClick={() => setDeleteTarget(null)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              disabled={deleting}
+              icon={
+                deleting ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )
+              }
+              onClick={() => void handleConfirmDeleteBook()}
+            >
+              {deleting ? 'Removendo...' : 'Remover PDF'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

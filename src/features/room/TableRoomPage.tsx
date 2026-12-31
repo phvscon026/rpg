@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
@@ -9,6 +9,8 @@ import {
   Copy,
   Dices,
   ExternalLink,
+  FileText,
+  FileUp,
   Heart,
   KeyRound,
   Link2,
@@ -21,14 +23,20 @@ import {
   Shield,
   Sword,
   Swords,
+  Trash2,
   UserCircle2,
   UserMinus,
   Users,
   Wifi,
   WifiOff,
 } from 'lucide-react';
+import { Button, Modal } from '../../components/ui';
 import { db } from '../../db/database';
-import { removePlayerFromCampaignComplete } from '../../db/characters';
+import {
+  removeCharacterPdfSheet,
+  removePlayerFromCampaignComplete,
+  saveCharacterPdfSheet,
+} from '../../db/characters';
 import { useTableRoom } from '../../hooks/useTableRoom';
 import { formatSupabaseError } from '../../services/supabase/client';
 import { createTableSession, joinTableSession } from '../../services/supabase/sessions';
@@ -66,6 +74,9 @@ export function TableRoomPage() {
   const [copiedLink, setCopiedLink] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<RemovePlayerTarget | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const playerPdfInputRef = useRef<HTMLInputElement>(null);
+  const [playerPdfBusy, setPlayerPdfBusy] = useState(false);
+  const [removePlayerPdfOpen, setRemovePlayerPdfOpen] = useState(false);
 
   // Estado do Portão de Entrada (quando acessado via link direto sem sessão ativa)
   const [gateJoinCode, setGateJoinCode] = useState('');
@@ -1153,13 +1164,156 @@ export function TableRoomPage() {
         )}
 
         {!isGm && playerTab === 'sheet' && (
-          <div className="max-w-4xl mx-auto">
+          <div className="max-w-4xl mx-auto space-y-3">
             {activePlayerCharacter ? (
-              <CharacterSheet
-                character={activePlayerCharacter}
-                onPatch={(patch) => void handlePlayerCharacterPatch(patch)}
-                onQuickRoll={handleQuickRoll}
-              />
+              <>
+                {/* Barra de PDF da Ficha (Subir / Substituir / Remover PDF) */}
+                <div
+                  className="p-3 rounded-lg border flex flex-wrap items-center justify-between gap-2.5"
+                  style={{
+                    backgroundColor: 'var(--room-surface)',
+                    borderColor: 'var(--room-border)',
+                  }}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <FileText className="w-4 h-4 shrink-0 text-accent" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold truncate">
+                        {activePlayerCharacter.pdfSheetBlobId || activePlayerCharacter.pdfSheetUrl
+                          ? activePlayerCharacter.pdfSheetFileName || 'Ficha.pdf'
+                          : 'Nenhum PDF anexado a esta ficha'}
+                      </div>
+                      <div className="text-[11px]" style={{ color: 'var(--room-text-muted)' }}>
+                        {activePlayerCharacter.pdfSheetBlobId || activePlayerCharacter.pdfSheetUrl
+                          ? 'Arquivo PDF vinculado à ficha D&D 5e'
+                          : 'Opcional: anexe o arquivo PDF da sua ficha para consulta rápida'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(activePlayerCharacter.pdfSheetBlobId || activePlayerCharacter.pdfSheetUrl) && (
+                      <button
+                        type="button"
+                        disabled={playerPdfBusy}
+                        onClick={() => setRemovePlayerPdfOpen(true)}
+                        className="h-8 px-3 rounded-md bg-crimson-soft border border-crimson text-[var(--danger-text)] hover:bg-crimson hover:text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Remover PDF</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={playerPdfBusy}
+                      onClick={() => playerPdfInputRef.current?.click()}
+                      className="h-8 px-3 rounded-md bg-accent hover:bg-accent-hover text-accent-contrast text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    >
+                      {playerPdfBusy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <FileUp className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {activePlayerCharacter.pdfSheetBlobId || activePlayerCharacter.pdfSheetUrl
+                          ? 'Substituir PDF'
+                          : 'Subir Ficha em PDF'}
+                      </span>
+                    </button>
+
+                    <input
+                      ref={playerPdfInputRef}
+                      type="file"
+                      accept="application/pdf,.pdf"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file || !activePlayerCharacter) return;
+                        setPlayerPdfBusy(true);
+                        try {
+                          await saveCharacterPdfSheet(activePlayerCharacter, file, file.name);
+                          showToast(`PDF "${file.name}" anexado à ficha.`);
+                        } catch (err) {
+                          showToast(err instanceof Error ? err.message : 'Erro ao anexar PDF.');
+                        } finally {
+                          setPlayerPdfBusy(false);
+                        }
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <CharacterSheet
+                  character={activePlayerCharacter}
+                  onPatch={(patch) => void handlePlayerCharacterPatch(patch)}
+                  onQuickRoll={handleQuickRoll}
+                />
+
+                {/* Modal de Confirmação para Remover PDF da Minha Ficha */}
+                <Modal
+                  open={removePlayerPdfOpen}
+                  onClose={() => {
+                    if (!playerPdfBusy) setRemovePlayerPdfOpen(false);
+                  }}
+                  title="Remover PDF da Ficha"
+                  subtitle="Apenas o arquivo PDF anexado será removido."
+                  size="sm"
+                >
+                  <div className="space-y-4">
+                    <div className="p-3 rounded-md bg-inset border border-subtle space-y-1">
+                      <div className="text-sm font-bold text-ink break-words">
+                        {activePlayerCharacter.pdfSheetFileName || 'Ficha.pdf'}
+                      </div>
+                      <div className="text-xs text-ink-muted">
+                        Personagem: {activePlayerCharacter.name}
+                      </div>
+                    </div>
+                    <p className="text-xs text-ink-secondary leading-relaxed">
+                      Apenas o arquivo PDF anexado será apagado. Todos os dados editáveis da sua
+                      ficha D&amp;D 5e (atributos, perícias, PV e anotações) serão mantidos intactos.
+                    </p>
+                    <div className="flex justify-end gap-2 pt-1">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={playerPdfBusy}
+                        onClick={() => setRemovePlayerPdfOpen(false)}
+                      >
+                        Cancelar
+                      </Button>
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        disabled={playerPdfBusy}
+                        icon={
+                          playerPdfBusy ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="w-3.5 h-3.5" />
+                          )
+                        }
+                        onClick={async () => {
+                          if (!activePlayerCharacter || playerPdfBusy) return;
+                          setPlayerPdfBusy(true);
+                          try {
+                            await removeCharacterPdfSheet(activePlayerCharacter);
+                            setRemovePlayerPdfOpen(false);
+                            showToast('PDF removido. Dados da ficha D&D 5e mantidos intactos.');
+                          } catch (err) {
+                            showToast(err instanceof Error ? err.message : 'Erro ao remover PDF.');
+                          } finally {
+                            setPlayerPdfBusy(false);
+                          }
+                        }}
+                      >
+                        {playerPdfBusy ? 'Removendo...' : 'Remover PDF'}
+                      </Button>
+                    </div>
+                  </div>
+                </Modal>
+              </>
             ) : (
               <div className="p-8 rounded-lg border border-subtle bg-surface text-center space-y-3">
                 <p className="text-sm font-bold text-ink">Nenhuma ficha selecionada.</p>

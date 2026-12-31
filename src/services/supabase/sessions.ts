@@ -283,3 +283,70 @@ export async function uploadSessionRulebook(params: {
     addedAt: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
   };
 }
+
+function readGmTokenFromTabSession(provided?: string | null): string | null {
+  if (provided && provided.trim().length > 0) return provided.trim();
+  try {
+    const raw = sessionStorage.getItem('mesaviva:tabSession:v1');
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { gmToken?: unknown };
+    if (typeof parsed.gmToken === 'string' && parsed.gmToken.trim().length > 0) {
+      return parsed.gmToken.trim();
+    }
+  } catch {
+    // sessionStorage indisponível
+  }
+  return null;
+}
+
+/**
+ * Remove um livro PDF da sessão via RPC SECURITY DEFINER `delete_session_rulebook`
+ * e limpa o arquivo físico no Supabase Storage de forma não bloqueante (somente se exclusivo).
+ */
+export async function deleteSessionRulebook(params: {
+  campaignId: string;
+  rulebookId: string;
+  gmToken?: string | null;
+  sessionCode?: string | null;
+}): Promise<{ deletedRulebookId: string; deletedFiles: string[] }> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { deletedRulebookId: params.rulebookId, deletedFiles: [] };
+  }
+
+  const resolvedGmToken = readGmTokenFromTabSession(params.gmToken);
+  const resolvedCode =
+    params.sessionCode && params.sessionCode.trim().length > 0
+      ? params.sessionCode.trim()
+      : null;
+
+  const { data, error } = await supabase.rpc('delete_session_rulebook', {
+    p_campaign_id: String(params.campaignId),
+    p_rulebook_id: String(params.rulebookId),
+    p_gm_token: resolvedGmToken,
+    p_session_code: resolvedCode,
+  });
+
+  if (error) {
+    throw new Error(error.message || 'Falha ao remover livro PDF da sessão.');
+  }
+
+  const result = data as {
+    deleted_rulebook_id?: string;
+    file_path?: string;
+    can_delete_storage?: boolean;
+  } | null;
+
+  let deletedFiles: string[] = [];
+  if (result?.can_delete_storage && result.file_path) {
+    try {
+      deletedFiles = await deleteAssets([result.file_path]);
+    } catch (storageErr) {
+      console.warn('[ProjetoRPG Storage] Aviso ao remover livro PDF do Storage:', storageErr);
+    }
+  }
+
+  return {
+    deletedRulebookId: result?.deleted_rulebook_id || params.rulebookId,
+    deletedFiles,
+  };
+}

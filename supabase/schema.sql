@@ -1496,6 +1496,96 @@ $$;
 REVOKE EXECUTE ON FUNCTION public.add_session_rulebook(text, text, text, text, text, text, text, text) FROM anon, PUBLIC;
 GRANT EXECUTE ON FUNCTION public.add_session_rulebook(text, text, text, text, text, text, text, text) TO authenticated;
 
+-- 7.5.1 Remover livro PDF da sessão (Mestre ou Jogador na sessão ativa — evita RLS em sessions)
+DO $$
+DECLARE
+  fn record;
+BEGIN
+  FOR fn IN
+    SELECT p.oid::regprocedure AS sig
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public'
+      AND p.proname = 'delete_session_rulebook'
+  LOOP
+    EXECUTE format('DROP FUNCTION IF EXISTS %s', fn.sig);
+  END LOOP;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.delete_session_rulebook(
+  p_campaign_id text,
+  p_rulebook_id text,
+  p_gm_token text DEFAULT NULL,
+  p_session_code text DEFAULT NULL
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_clean_code text := upper(regexp_replace(COALESCE(p_session_code, ''), '[^A-Za-z0-9]', '', 'g'));
+  v_allowed boolean := false;
+  v_file_path text := '';
+  v_can_delete_storage boolean := false;
+BEGIN
+  IF p_campaign_id IS NULL OR length(trim(p_campaign_id)) = 0 THEN
+    RAISE EXCEPTION 'campaign_id é obrigatório.';
+  END IF;
+
+  IF p_rulebook_id IS NULL OR length(trim(p_rulebook_id)) = 0 THEN
+    RAISE EXCEPTION 'rulebook_id é obrigatório.';
+  END IF;
+
+  IF public.mesaviva_is_gm_authorized(p_campaign_id, p_gm_token) THEN
+    v_allowed := true;
+  ELSIF length(v_clean_code) >= 4 AND public.is_session_code_active(p_campaign_id, v_clean_code) THEN
+    v_allowed := true;
+  END IF;
+
+  IF NOT v_allowed THEN
+    RAISE EXCEPTION 'Acesso negado: sessão inválida ou sem permissão para remover livros desta mesa.';
+  END IF;
+
+  SELECT COALESCE(file_path, '')
+  INTO v_file_path
+  FROM public.rulebooks
+  WHERE id = p_rulebook_id
+    AND campaign_id = p_campaign_id;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object(
+      'deleted_rulebook_id', p_rulebook_id,
+      'file_path', '',
+      'can_delete_storage', false
+    );
+  END IF;
+
+  IF length(trim(v_file_path)) > 0 THEN
+    v_can_delete_storage := NOT EXISTS (
+      SELECT 1
+      FROM public.rulebooks
+      WHERE id <> p_rulebook_id
+        AND file_path = v_file_path
+    );
+  END IF;
+
+  DELETE FROM public.rulebooks
+  WHERE id = p_rulebook_id
+    AND campaign_id = p_campaign_id;
+
+  RETURN jsonb_build_object(
+    'deleted_rulebook_id', p_rulebook_id,
+    'file_path', v_file_path,
+    'can_delete_storage', v_can_delete_storage
+  );
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.delete_session_rulebook(text, text, text, text) TO anon, authenticated;
+ALTER TABLE public.rulebooks REPLICA IDENTITY FULL;
+
 -- 7.6 Gerenciamento de tokens do Jogador no Mapa Tático (criar/editar/apagar
 --     APENAS os próprios tokens). espelha supabase/patch_player_tokens.sql.
 --     Regras: sessão ativa da campanha; mapa da campanha; allowlist estrita

@@ -31,6 +31,11 @@ export interface MapDeletedEvent {
   nextActiveMapId: string | null;
 }
 
+export interface RulebookDeletedEvent {
+  campaignId: string;
+  rulebookId: string;
+}
+
 export interface MapTokenMovingEvent {
   campaignId: string;
   mapId: string;
@@ -90,6 +95,7 @@ export interface TableChannelHandlers {
   onCampaignDeleted?: (payload: { campaignId: string }) => void;
   onCharacterRemoved?: (payload: { campaignId: string; characterId: string }) => void;
   onPdfUploaded?: (payload: { code: string; campaignId: string; pdf: SharedRulebookItem }) => void;
+  onRulebookDeleted?: (payload: RulebookDeletedEvent) => void;
 }
 
 export interface TableChannelController {
@@ -237,6 +243,10 @@ export function subscribeTableChannel(params: {
     );
   });
 
+  channel.on('broadcast', { event: 'rulebook:deleted' }, ({ payload }) => {
+    params.handlers.onRulebookDeleted?.(payload as RulebookDeletedEvent);
+  });
+
   // 3. Postgres Changes — garante sincronização mesmo após reconexão ou upload feito por outro dispositivo
   if (params.campaignId) {
     channel.on(
@@ -274,6 +284,24 @@ export function subscribeTableChannel(params: {
             uploadedBy: row.uploaded_by || 'Mesa',
             addedAt: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
           },
+        });
+      },
+    );
+
+    channel.on(
+      'postgres_changes',
+      {
+        event: 'DELETE',
+        schema: 'public',
+        table: 'rulebooks',
+        filter: `campaign_id=eq.${params.campaignId}`,
+      },
+      (change) => {
+        const oldRow = change.old as { id?: string; campaign_id?: string };
+        if (!oldRow?.id) return;
+        params.handlers.onRulebookDeleted?.({
+          campaignId: oldRow.campaign_id || params.campaignId!,
+          rulebookId: oldRow.id,
         });
       },
     );

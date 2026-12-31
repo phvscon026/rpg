@@ -105,11 +105,8 @@ export async function saveCharacterPdfSheet(
 export async function removeCharacterPdfSheet(character: Character): Promise<Character> {
   try {
     await removeCharacterPdfRemote(character.id);
-    if (character.pdfSheetUrl) {
-      await deleteAssets([character.pdfSheetUrl]);
-    }
-  } catch {
-    // Offline — ignora
+  } catch (err) {
+    console.warn('[ProjetoRPG] Aviso ao desvincular PDF no servidor:', err);
   }
 
   if (character.pdfSheetBlobId) {
@@ -127,6 +124,7 @@ export async function removeCharacterPdfSheet(character: Character): Promise<Cha
     updatedAt: Date.now(),
   };
   await db.characters.put(updated);
+  updateCharacterSyncMeta(updated.id, { pendingPdfSync: false });
   return updated;
 }
 
