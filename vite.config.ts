@@ -5,6 +5,10 @@ import tailwindcss from '@tailwindcss/vite';
 export default defineConfig({
   base: '/',
   plugins: [react(), tailwindcss()],
+  build: {
+    // AppSec (SEC-17): nunca publicar source maps em produção
+    sourcemap: false,
+  },
   server: {
     host: true,
     port: 5173,

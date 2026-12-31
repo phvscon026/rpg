@@ -27,23 +27,26 @@ function isOriginAllowed(origin) {
 const app = express();
 
 // CORS configurável via FRONTEND_URL (suporta múltiplas origens separadas por vírgula)
+// AppSec (SEC-15): nunca emitir wildcard '*' com credenciais. Credenciais só são
+// liberadas quando há allowlist explícita; o modo LAN (allowlist vazia) reflete a
+// origem apenas para manter o fluxo de desenvolvimento/proxy funcionando.
 app.use((req, res, next) => {
   const origin = req.headers.origin;
-  if (ALLOWED_ORIGINS.length === 0) {
-    res.setHeader('Access-Control-Allow-Origin', origin || '*');
-  } else if (origin && isOriginAllowed(origin)) {
+  if (origin && isOriginAllowed(origin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
+    if (ALLOWED_ORIGINS.length > 0) {
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+    }
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
   res.setHeader(
     'Access-Control-Allow-Headers',
     'Content-Type, Authorization, x-gm-token, x-session-role',
   );
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
 
   if (req.method === 'OPTIONS') {
-    res.sendStatus(204);
+    res.sendStatus(origin && isOriginAllowed(origin) ? 204 : 403);
     return;
   }
   next();
@@ -60,7 +63,8 @@ const io = new Server(server, {
       else callback(new Error(`Origem não permitida pelo CORS: ${origin}`));
     },
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
-    credentials: true,
+    // AppSec (SEC-15): credenciais apenas com allowlist explícita de origens
+    credentials: ALLOWED_ORIGINS.length > 0,
   },
   maxHttpBufferSize: 5 * 1024 * 1024, // 5MB para avatares sincronizados
 });

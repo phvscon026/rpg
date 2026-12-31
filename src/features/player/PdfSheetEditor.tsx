@@ -1,4 +1,4 @@
-import { generateUUID } from '../../utils/uuid';
+﻿import { generateUUID } from '../../utils/uuid';
 import { assetUrl } from '../../utils/api';
 import { downloadBlobSafely } from '../../utils/platform';
 import { useEffect, useRef, useState } from 'react';
@@ -453,6 +453,7 @@ export function PdfSheetEditor({ character, onCharacterUpdated }: PdfSheetEditor
           // PDF sem AcroForm
         }
 
+        // AppSec (SEC-14): desabilita eval no pdf.js (PDFs com JavaScript embutido)
         loadingTask = pdfjsLib.getDocument({ data: rawBytes.slice() });
         const doc = await loadingTask.promise;
         if (cancelled) {

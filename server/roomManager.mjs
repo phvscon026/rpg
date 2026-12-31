@@ -1,3 +1,5 @@
+import { randomInt } from 'node:crypto';
+
 export class RoomManager {
   constructor() {
     /**
@@ -21,10 +23,11 @@ export class RoomManager {
   }
 
   generateCode() {
+    // AppSec (SEC-09): aleatoriedade criptográfica (Math.random é previsível)
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     let code = '';
     for (let i = 0; i < 6; i++) {
-      code += chars[Math.floor(Math.random() * chars.length)];
+      code += chars[randomInt(chars.length)];
     }
     return code;
   }

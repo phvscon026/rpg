@@ -43,11 +43,29 @@ export interface MapTokenMovingEvent {
   senderPlayerId?: string | null;
 }
 
+export interface CharacterLiveUpdatedEvent {
+  campaignId: string;
+  characterId: string;
+  name: string;
+  race?: string;
+  className: string;
+  level: number;
+  hpCurrent: number;
+  hpMax: number;
+  hpTemp: number;
+  armorClass?: number;
+  avatarUrl?: string;
+  avatarColor?: string;
+  playerName?: string;
+  updatedAt: number;
+}
+
 export interface TableChannelHandlers {
   onStatusChange?: (connected: boolean) => void;
   onPlayersChange?: (players: RoomPlayerEntry[]) => void;
   onPlayerLeft?: (payload: { characterId: string; name?: string }) => void;
   onCharacterSynced?: (payload: { campaignId: string; character: SyncedCharacterPayload }) => void;
+  onCharacterLiveUpdated?: (payload: CharacterLiveUpdatedEvent) => void;
   onSessionEnded?: (payload: { code: string; reason?: string }) => void;
   onSessionKicked?: (payload: { campaignId?: string; characterId?: string; reason?: string }) => void;
   onDiceRolled?: (payload: TableDiceRollEvent) => void;
@@ -171,6 +189,10 @@ export function subscribeTableChannel(params: {
     );
   });
 
+  channel.on('broadcast', { event: 'character:live-updated' }, ({ payload }) => {
+    params.handlers.onCharacterLiveUpdated?.(payload as CharacterLiveUpdatedEvent);
+  });
+
   channel.on('broadcast', { event: 'map:updated' }, ({ payload }) => {
     params.handlers.onMapUpdated?.(payload as { campaignId: string; map: TacticalMapData });
   });
@@ -271,6 +293,53 @@ export function subscribeTableChannel(params: {
         params.handlers.onMapUpdated?.({
           campaignId: mergedMap.campaignId,
           map: mergedMap,
+        });
+      },
+    );
+
+    channel.on(
+      'postgres_changes',
+      {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'characters',
+        filter: `campaign_id=eq.${params.campaignId}`,
+      },
+      (change) => {
+        const row = change.new as {
+          id?: string;
+          campaign_id?: string;
+          name?: string;
+          race?: string;
+          class_name?: string;
+          level?: number;
+          avatar_url?: string;
+          token_url?: string;
+          data?: {
+            hpCurrent?: number;
+            hpMax?: number;
+            hpTemp?: number;
+            armorClass?: number;
+            avatarColor?: string;
+          };
+          updated_at?: string;
+        };
+        if (!row?.id) return;
+        const rawData = row.data ?? {};
+        params.handlers.onCharacterLiveUpdated?.({
+          campaignId: row.campaign_id || params.campaignId!,
+          characterId: row.id,
+          name: row.name || 'Personagem',
+          race: row.race || 'Humano',
+          className: row.class_name || 'Aventureiro',
+          level: typeof row.level === 'number' ? row.level : 1,
+          hpCurrent: typeof rawData.hpCurrent === 'number' ? rawData.hpCurrent : 10,
+          hpMax: typeof rawData.hpMax === 'number' ? rawData.hpMax : 10,
+          hpTemp: typeof rawData.hpTemp === 'number' ? rawData.hpTemp : 0,
+          armorClass: typeof rawData.armorClass === 'number' ? rawData.armorClass : 10,
+          avatarUrl: row.avatar_url || row.token_url || undefined,
+          avatarColor: rawData.avatarColor,
+          updatedAt: row.updated_at ? new Date(row.updated_at).getTime() : Date.now(),
         });
       },
     );

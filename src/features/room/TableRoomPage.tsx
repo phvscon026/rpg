@@ -17,9 +17,11 @@ import {
   Map as MapIcon,
   Monitor,
   Power,
+  RefreshCw,
   Shield,
   Sword,
   Swords,
+  UserCircle2,
   UserMinus,
   Users,
   Wifi,
@@ -36,12 +38,17 @@ import { BestiaryPanel } from '../dm/bestiary/BestiaryPanel';
 import { InitiativeTracker } from '../dm/combat/InitiativeTracker';
 import { PdfLibrary } from '../dm/pdf/PdfLibrary';
 import { RemovePlayerModal, type RemovePlayerTarget } from '../dm/RemovePlayerModal';
-import { DiceRollerDrawer } from '../player/DiceRollerDrawer';
+import { CharacterSheet } from '../player/CharacterSheet';
+import { DiceRollerDrawer, type QuickRollRequest } from '../player/DiceRollerDrawer';
+import { updateCharacter } from '../player/useCharacterSync';
 import { SessionPdfLibrary } from '../session/SessionPdfLibrary';
 import { InteractiveTacticalMap } from '../vtt/InteractiveTacticalMap';
+import type { Character } from '../../types';
+import { CharacterAvatarBadge } from './CharacterAvatarBadge';
+import { PlayerCharacterPicker } from './PlayerCharacterPicker';
 
 type GmRoomTab = 'map' | 'shield' | 'books' | 'characters';
-type PlayerRoomTab = 'map' | 'books';
+type PlayerRoomTab = 'map' | 'sheet' | 'books';
 
 export function TableRoomPage() {
   const { campaignId } = useParams<{ campaignId: string }>();
@@ -52,7 +59,9 @@ export function TableRoomPage() {
 
   const [gmTab, setGmTab] = useState<GmRoomTab>('map');
   const [playerTab, setPlayerTab] = useState<PlayerRoomTab>('map');
+  const [switchingCharacter, setSwitchingCharacter] = useState(false);
   const [diceOpen, setDiceOpen] = useState(false);
+  const [quickRollRequest, setQuickRollRequest] = useState<QuickRollRequest | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<RemovePlayerTarget | null>(null);
@@ -67,6 +76,11 @@ export function TableRoomPage() {
   const campaignCharacters = useLiveQuery(
     () => (campaignId ? db.characters.where('campaignId').equals(campaignId).toArray() : []),
     [campaignId],
+  );
+
+  const activePlayerCharacter = useLiveQuery(
+    () => (room.sessionCharacterId ? db.characters.get(room.sessionCharacterId) : undefined),
+    [room.sessionCharacterId],
   );
 
   function showToast(msg: string) {
@@ -530,9 +544,46 @@ export function TableRoomPage() {
   }
 
   // ---------------------------------------------------------------------------
+  // ESTADO 3.5: ESCOLHA / TROCA DE FICHA DO JOGADOR NA SALA
+  // ---------------------------------------------------------------------------
+  if (room.role === 'player' && (!room.sessionCharacterId || switchingCharacter)) {
+    return (
+      <PlayerCharacterPicker
+        campaignName={room.campaign.name}
+        currentCharacterId={room.sessionCharacterId}
+        isSwitching={Boolean(room.sessionCharacterId && switchingCharacter)}
+        onConfirmSelect={async (chosen) => {
+          await room.selectCharacterForRoom(chosen);
+          setSwitchingCharacter(false);
+          showToast(`Entrou com "${chosen.name}".`);
+        }}
+        onCreateNewCharacter={() => navigate('/?view=personagens')}
+        onLeaveRoom={async () => {
+          await room.leaveRoom();
+          navigate('/', { replace: true });
+        }}
+        onCancelSwitch={
+          room.sessionCharacterId ? () => setSwitchingCharacter(false) : undefined
+        }
+      />
+    );
+  }
+
+  // ---------------------------------------------------------------------------
   // ESTADO 4: SALA DEDICADA ATIVA (MESTRE OU JOGADOR)
   // ---------------------------------------------------------------------------
   const isGm = room.role === 'gm';
+
+  async function handlePlayerCharacterPatch(patch: Partial<Character>) {
+    if (!activePlayerCharacter) return;
+    const updated = await updateCharacter(activePlayerCharacter, patch);
+    await room.publishLiveCharacterUpdate(updated);
+  }
+
+  function handleQuickRoll(label: string, modifier: number) {
+    setQuickRollRequest({ id: Date.now(), label, modifier });
+    setDiceOpen(true);
+  }
 
   return (
     <div
@@ -667,16 +718,32 @@ export function TableRoomPage() {
                 </button>
               </>
             ) : (
-              <span
-                className="h-9 px-2.5 rounded-md border font-mono text-xs font-extrabold tracking-widest inline-flex items-center"
-                style={{
-                  backgroundColor: 'var(--room-elevated)',
-                  borderColor: 'var(--room-border-strong)',
-                  color: 'var(--room-text)',
-                }}
-              >
-                {room.formattedCode || room.roomCode}
-              </span>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setSwitchingCharacter(true)}
+                  title="Trocar ficha selecionada nesta sessão"
+                  className="h-9 px-2.5 rounded-md border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--room-bg)',
+                    borderColor: 'var(--room-border-strong)',
+                    color: 'var(--room-text)',
+                  }}
+                >
+                  <RefreshCw className="w-3.5 h-3.5" style={{ color: 'var(--room-accent)' }} />
+                  <span className="hidden md:inline">Trocar Ficha</span>
+                </button>
+                <span
+                  className="h-9 px-2.5 rounded-md border font-mono text-xs font-extrabold tracking-widest inline-flex items-center"
+                  style={{
+                    backgroundColor: 'var(--room-elevated)',
+                    borderColor: 'var(--room-border-strong)',
+                    color: 'var(--room-text)',
+                  }}
+                >
+                  {room.formattedCode || room.roomCode}
+                </span>
+              </>
             )}
 
             <button
@@ -778,6 +845,13 @@ export function TableRoomPage() {
               (
                 [
                   { id: 'map', label: 'Mapa Tático', icon: <MapIcon className="w-3.5 h-3.5" /> },
+                  {
+                    id: 'sheet',
+                    label: activePlayerCharacter
+                      ? `Minha Ficha (${activePlayerCharacter.name.split(' ')[0]})`
+                      : 'Minha Ficha',
+                    icon: <UserCircle2 className="w-3.5 h-3.5" />,
+                  },
                   { id: 'books', label: 'Livros (PDF)', icon: <BookOpen className="w-3.5 h-3.5" /> },
                 ] as { id: PlayerRoomTab; label: string; icon: React.ReactNode }[]
               ).map((tab) => {
@@ -843,53 +917,122 @@ export function TableRoomPage() {
                   link direto da mesa.
                 </p>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                  {room.onlinePlayers.map((entry) => (
-                    <div
-                      key={entry.socketId}
-                      className="p-3 rounded-md border flex items-center justify-between gap-2"
-                      style={{
-                        backgroundColor: 'var(--room-bg)',
-                        borderColor: 'var(--room-border)',
-                      }}
-                    >
-                      <div className="min-w-0">
-                        <div className="text-sm font-bold truncate">{entry.character.name}</div>
-                        <div className="text-[11px] truncate" style={{ color: 'var(--room-text-muted)' }}>
-                          {entry.character.race} • {entry.character.className} Nv.{' '}
-                          {entry.character.level}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {room.onlinePlayers.map((entry) => {
+                    const ch = entry.character;
+                    const hpMax = Math.max(1, ch.hpMax || 1);
+                    const hpCur = Math.max(0, ch.hpCurrent ?? 0);
+                    const hpPct = Math.max(0, Math.min(100, Math.round((hpCur / hpMax) * 100)));
+                    const hpBarColor =
+                      hpCur === 0 || hpPct < 25
+                        ? 'var(--danger)'
+                        : hpPct < 50
+                          ? 'var(--warning)'
+                          : 'var(--success)';
+                    const showPlayerSubtitle =
+                      ch.playerName &&
+                      ch.playerName.trim().toLowerCase() !== ch.name.trim().toLowerCase();
+
+                    return (
+                      <div
+                        key={entry.socketId}
+                        className="p-3.5 rounded-lg border space-y-2.5"
+                        style={{
+                          backgroundColor: 'var(--room-bg)',
+                          borderColor: 'var(--room-border)',
+                        }}
+                      >
+                        <div className="flex items-start justify-between gap-2.5">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <CharacterAvatarBadge
+                              name={ch.name}
+                              avatarUrl={ch.avatarUrl}
+                              size="md"
+                            />
+                            <div className="min-w-0">
+                              <div className="text-sm font-extrabold truncate leading-tight">
+                                {ch.name}
+                              </div>
+                              {showPlayerSubtitle && (
+                                <div
+                                  className="text-[11px] truncate"
+                                  style={{ color: 'var(--room-text-muted)' }}
+                                >
+                                  Jogador: {ch.playerName}
+                                </div>
+                              )}
+                              <div
+                                className="text-xs font-semibold truncate"
+                                style={{ color: 'var(--room-text-muted)' }}
+                              >
+                                {ch.className} • Nv. {ch.level}
+                              </div>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRemoveTarget({
+                                id: ch.id,
+                                name: ch.name,
+                                race: ch.race,
+                                className: ch.className,
+                                level: ch.level,
+                                hasAvatar: Boolean(ch.avatarUrl),
+                                isOnline: true,
+                              })
+                            }
+                            title={`Remover ${ch.name} da campanha`}
+                            aria-label={`Remover ${ch.name} da campanha`}
+                            className="w-8 h-8 rounded-md border flex items-center justify-center shrink-0 cursor-pointer"
+                            style={{
+                              backgroundColor: 'var(--room-danger-soft)',
+                              borderColor: 'var(--room-danger)',
+                              color: 'var(--room-danger)',
+                            }}
+                          >
+                            <UserMinus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        {/* Vida (PV atual / máximo + PV temp) com barra sólida semântica */}
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-xs tabular-stat">
+                            <span className="inline-flex items-center gap-1 font-bold">
+                              <Heart className="w-3.5 h-3.5" style={{ color: hpBarColor }} />
+                              <span>
+                                {hpCur} / {hpMax} PV
+                              </span>
+                            </span>
+                            {ch.hpTemp > 0 && (
+                              <span
+                                className="px-1.5 py-0.5 rounded text-[10px] font-bold"
+                                style={{
+                                  backgroundColor: 'var(--info-soft)',
+                                  color: 'var(--info-text)',
+                                }}
+                              >
+                                +{ch.hpTemp} temp
+                              </span>
+                            )}
+                          </div>
+                          <div
+                            className="w-full h-2 rounded-full overflow-hidden"
+                            style={{ backgroundColor: 'var(--room-elevated)' }}
+                          >
+                            <div
+                              className="h-full transition-all duration-200"
+                              style={{
+                                width: `${hpPct}%`,
+                                backgroundColor: hpBarColor,
+                              }}
+                            />
+                          </div>
                         </div>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0 text-xs tabular-stat">
-                        <span className="inline-flex items-center gap-1 font-bold">
-                          <Heart className="w-3.5 h-3.5" style={{ color: 'var(--room-danger)' }} />
-                          {entry.character.hpCurrent}/{entry.character.hpMax}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setRemoveTarget({
-                              id: entry.character.id,
-                              name: entry.character.name,
-                              race: entry.character.race,
-                              className: entry.character.className,
-                              level: entry.character.level,
-                              isOnline: true,
-                            })
-                          }
-                          title={`Remover ${entry.character.name} da mesa`}
-                          className="w-8 h-8 rounded-md border flex items-center justify-center cursor-pointer"
-                          style={{
-                            backgroundColor: 'var(--room-danger-soft)',
-                            borderColor: 'var(--room-danger)',
-                            color: 'var(--room-danger)',
-                          }}
-                        >
-                          <UserMinus className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1009,6 +1152,29 @@ export function TableRoomPage() {
           </div>
         )}
 
+        {!isGm && playerTab === 'sheet' && (
+          <div className="max-w-4xl mx-auto">
+            {activePlayerCharacter ? (
+              <CharacterSheet
+                character={activePlayerCharacter}
+                onPatch={(patch) => void handlePlayerCharacterPatch(patch)}
+                onQuickRoll={handleQuickRoll}
+              />
+            ) : (
+              <div className="p-8 rounded-lg border border-subtle bg-surface text-center space-y-3">
+                <p className="text-sm font-bold text-ink">Nenhuma ficha selecionada.</p>
+                <button
+                  type="button"
+                  onClick={() => setSwitchingCharacter(true)}
+                  className="h-9 px-4 rounded-md bg-accent text-accent-contrast text-xs font-bold cursor-pointer"
+                >
+                  Escolher Ficha
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         {!isGm && playerTab === 'books' && (
           <SessionPdfLibrary
             roomCode={room.roomCode}
@@ -1032,7 +1198,11 @@ export function TableRoomPage() {
         </div>
       )}
 
-      <DiceRollerDrawer open={diceOpen} onClose={() => setDiceOpen(false)} />
+      <DiceRollerDrawer
+        open={diceOpen}
+        onClose={() => setDiceOpen(false)}
+        quickRollRequest={quickRollRequest}
+      />
 
       {isGm && (
         <RemovePlayerModal

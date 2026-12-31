@@ -621,7 +621,7 @@ export function InteractiveTacticalMap({
     try {
       await setLiveCampaignMapRemote({
         campaignId,
-        mapId: activeMap.id,
+        mapId: nextLive ? activeMap.id : null,
         isLive: nextLive,
         gmToken,
       });

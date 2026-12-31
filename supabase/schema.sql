@@ -80,6 +80,8 @@ CREATE TABLE IF NOT EXISTS public.campaigns (
 ALTER TABLE public.campaigns
   ADD COLUMN IF NOT EXISTS owner_id uuid REFERENCES auth.users(id) ON DELETE SET NULL DEFAULT auth.uid();
 ALTER TABLE public.campaigns
+  ADD COLUMN IF NOT EXISTS active_map_id text;
+ALTER TABLE public.campaigns
   ADD COLUMN IF NOT EXISTS is_map_live boolean NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS idx_campaigns_owner_id ON public.campaigns(owner_id);
 
@@ -938,6 +940,8 @@ $$;
 REVOKE ALL ON FUNCTION public.mesaviva_is_gm_authorized(text, text) FROM PUBLIC;
 
 -- 7.1 Salvar/Atualizar mapa como Mestre (validando gm_token ou posse da campanha)
+DROP FUNCTION IF EXISTS public.save_map_as_gm(uuid, uuid, text, text, text, jsonb, text);
+DROP FUNCTION IF EXISTS public.save_map_as_gm(text, text, text, text, text, jsonb, text);
 CREATE OR REPLACE FUNCTION public.save_map_as_gm(
   p_campaign_id text,
   p_map_id text,
@@ -980,6 +984,8 @@ $$;
 GRANT EXECUTE ON FUNCTION public.save_map_as_gm(text, text, text, text, text, jsonb, text) TO anon, authenticated;
 
 -- 7.2 Apagar mapa da campanha (exclusivo do Mestre; limpa active_map_id e retorna storage_paths exclusivos)
+DROP FUNCTION IF EXISTS public.delete_campaign_map(uuid, uuid, text);
+DROP FUNCTION IF EXISTS public.delete_campaign_map(text, text, text);
 CREATE OR REPLACE FUNCTION public.delete_campaign_map(
   p_campaign_id text,
   p_map_id text,
@@ -1059,10 +1065,12 @@ $$;
 GRANT EXECUTE ON FUNCTION public.delete_campaign_map(text, text, text) TO anon, authenticated;
 
 -- 7.3 Definir/Transmitir mapa ao vivo para toda a sessão (exclusivo do Mestre)
+DROP FUNCTION IF EXISTS public.set_live_campaign_map(uuid, uuid, boolean, text);
+DROP FUNCTION IF EXISTS public.set_live_campaign_map(text, text, boolean, text);
 CREATE OR REPLACE FUNCTION public.set_live_campaign_map(
   p_campaign_id text,
-  p_map_id text,
-  p_is_live boolean,
+  p_map_id text DEFAULT NULL,
+  p_is_live boolean DEFAULT true,
   p_gm_token text DEFAULT NULL
 )
 RETURNS jsonb
@@ -1101,6 +1109,8 @@ $$;
 GRANT EXECUTE ON FUNCTION public.set_live_campaign_map(text, text, boolean, text) TO anon, authenticated;
 
 -- 7.4 Movimentação segura de token pelo Jogador (atualiza APENAS x e y do próprio token visível)
+DROP FUNCTION IF EXISTS public.move_own_token(text, uuid, text, text, text, numeric, numeric);
+DROP FUNCTION IF EXISTS public.move_own_token(text, text, text, text, text, numeric, numeric);
 CREATE OR REPLACE FUNCTION public.move_own_token(
   p_session_code text,
   p_map_id text,

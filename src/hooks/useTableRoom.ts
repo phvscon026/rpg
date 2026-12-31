@@ -2,15 +2,22 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db/database';
 import { purgeCharacterLocally } from '../db/characters';
+import { pushCharacterToServer } from '../lib/bidirectionalSync';
 import { postTableMessage } from '../lib/broadcast';
 import { normalizeInspiration } from '../lib/dnd5e';
 import { canControlToken } from '../lib/mapPermissions';
-import type { RoomPlayerEntry, SyncedCharacterPayload } from '../lib/socket';
+import {
+  buildSyncPayload,
+  sanitizeSafeAvatarUrl,
+  type RoomPlayerEntry,
+  type SyncedCharacterPayload,
+} from '../lib/socket';
 import { isSupabaseConfigured } from '../services/supabase/client';
 import {
   registerActiveTableController,
   subscribeTableChannel,
   unregisterActiveTableController,
+  type CharacterLiveUpdatedEvent,
   type TableChannelController,
   type TableDiceRollEvent,
 } from '../services/supabase/realtime';
@@ -23,11 +30,12 @@ import {
   fetchCampaignCharactersRemote,
   fetchCampaignMapsRemote,
   fetchCampaignRemote,
+  upsertCharacterRemote,
 } from '../services/supabase/sync';
 import { useCombatStore } from '../stores/useCombatStore';
 import { useSessionStore } from '../stores/useSessionStore';
 import { createBlankCharacter } from '../features/player/useCharacterSync';
-import type { Campaign } from '../types';
+import type { Campaign, Character } from '../types';
 
 export type RoomStatus = 'loading' | 'not-found' | 'gate' | 'ready';
 export type ConnectionBadgeState = 'online' | 'reconnecting' | 'offline';
@@ -41,9 +49,12 @@ export interface TableRoomState {
   connectionState: ConnectionBadgeState;
   onlinePlayers: RoomPlayerEntry[];
   participantCount: number;
+  sessionCharacterId: string | null;
   lastDiceRoll: TableDiceRollEvent | null;
   roomNotice: string | null;
   leaveNotice: string | null;
+  selectCharacterForRoom: (character: Character) => Promise<void>;
+  publishLiveCharacterUpdate: (character: Character) => Promise<void>;
   leaveRoom: () => Promise<void>;
   endSessionAsGm: () => Promise<void>;
 }
@@ -62,8 +73,10 @@ export function useTableRoom(campaignId: string | undefined): TableRoomState {
     gmToken,
     playerId,
     playerName,
+    sessionCharacterId,
     activeCampaignId,
     setActiveCampaignId,
+    setSessionCharacterId,
     clearActiveSession,
     setKickedNotice,
   } = useSessionStore();
@@ -80,6 +93,7 @@ export function useTableRoom(campaignId: string | undefined): TableRoomState {
   const [leaveNotice, setLeaveNotice] = useState<string | null>(null);
 
   const controllerRef = useRef<TableChannelController | null>(null);
+  const liveUpdatesCacheRef = useRef<Map<string, CharacterLiveUpdatedEvent>>(new Map());
 
   const liveLocalCampaign = useLiveQuery(
     () => (campaignId ? db.campaigns.get(campaignId) : undefined),
@@ -224,36 +238,40 @@ export function useTableRoom(campaignId: string | undefined): TableRoomState {
   // 2. Canal Supabase Realtime exclusivo da mesa (`mesa:${campaignId}`)
   useEffect(() => {
     if (status !== 'ready' || !campaignId || !roomCode || !role) return;
-
+    // Para jogador: só entra no canal com presença quando já escolheu uma ficha (ou aguarda escolha)
+    const activeCharId = role === 'player' ? sessionCharacterId : null;
     const myPresenceKey =
-      role === 'gm' ? `gm-${campaignId}` : playerId || `plr-${roomCode}`;
+      role === 'gm' ? `gm-${campaignId}` : activeCharId || playerId || `plr-${roomCode}`;
 
-    const initialPresence =
-      role === 'gm'
-        ? {
-            presenceKey: myPresenceKey,
-            role: 'gm' as const,
-            connectedAt: Date.now(),
-          }
-        : {
-            presenceKey: myPresenceKey,
-            role: 'player' as const,
-            characterId: myPresenceKey,
-            connectedAt: Date.now(),
-            character: {
-              id: myPresenceKey,
-              name: playerName || 'Jogador',
-              race: 'Jogador',
-              className: 'Sessão',
-              level: 1,
-              hpCurrent: 10,
-              hpMax: 10,
-              hpTemp: 0,
-              armorClass: 10,
-              conditions: [],
-              avatarColor: '#2563EB',
-            },
-          };
+    let cancelled = false;
+    let controller: TableChannelController | null = null;
+
+    function mergeWithLiveCache(players: RoomPlayerEntry[]): RoomPlayerEntry[] {
+      return players.map((entry) => {
+        const cid = entry.characterId || entry.character?.id;
+        const cached = cid ? liveUpdatesCacheRef.current.get(cid) : undefined;
+        const presenceUpdatedAt = entry.character?.updatedAt ?? 0;
+        if (!cached || cached.updatedAt < presenceUpdatedAt) return entry;
+        return {
+          ...entry,
+          character: {
+            ...entry.character,
+            name: cached.name || entry.character.name,
+            race: cached.race ?? entry.character.race,
+            className: cached.className || entry.character.className,
+            level: cached.level || entry.character.level,
+            hpCurrent: cached.hpCurrent,
+            hpMax: cached.hpMax,
+            hpTemp: cached.hpTemp,
+            armorClass: cached.armorClass ?? entry.character.armorClass,
+            avatarUrl: sanitizeSafeAvatarUrl(cached.avatarUrl) ?? entry.character.avatarUrl,
+            avatarColor: cached.avatarColor ?? entry.character.avatarColor,
+            playerName: cached.playerName ?? entry.character.playerName,
+            updatedAt: cached.updatedAt,
+          },
+        };
+      });
+    }
 
     async function handleCharacterSynced(payload: {
       campaignId: string;
@@ -279,8 +297,8 @@ export function useTableRoom(campaignId: string | undefined): TableRoomState {
                 : normalizeInspiration(existing.inspiration),
             conditions: incoming.conditions,
             avatarColor: incoming.avatarColor,
-            avatarUrl: incoming.avatarUrl || existing.avatarUrl,
-            updatedAt: Date.now(),
+            avatarUrl: sanitizeSafeAvatarUrl(incoming.avatarUrl) || existing.avatarUrl,
+            updatedAt: incoming.updatedAt || Date.now(),
           }
         : {
             ...createBlankCharacter(campaignId, incoming.name),
@@ -295,167 +313,252 @@ export function useTableRoom(campaignId: string | undefined): TableRoomState {
             inspiration: normalizeInspiration(incoming.inspiration),
             conditions: incoming.conditions,
             avatarColor: incoming.avatarColor,
-            avatarUrl: incoming.avatarUrl,
+            avatarUrl: sanitizeSafeAvatarUrl(incoming.avatarUrl),
           };
 
       await db.characters.put(merged);
       await syncCharacterIntoCombat(merged);
     }
 
-    const controller = subscribeTableChannel({
-      roomCode,
-      campaignId,
-      channelNameOverride: `mesa:${campaignId}`,
-      presenceKey: myPresenceKey,
-      initialPresence,
-      handlers: {
-        onStatusChange: (isConn) => {
-          setConnectionState(
-            !isSupabaseConfigured ? 'offline' : isConn ? 'online' : 'reconnecting',
-          );
-        },
-        onPlayersChange: (players) => {
-          setOnlinePlayers(players);
-        },
-        onPlayerLeft: (payload) => {
-          setOnlinePlayers((prev) =>
-            prev.filter((p) => (p.characterId || p.character?.id) !== payload.characterId),
-          );
-        },
-        onCharacterSynced: (payload) => {
-          void handleCharacterSynced(payload);
-        },
-        onDiceRolled: (payload) => {
-          setLastDiceRoll(payload);
-        },
-        onMapUpdated: async (payload) => {
-          if (!payload?.map || payload.campaignId !== campaignId) return;
-          const existing = await db.maps.get(payload.map.id);
-          const mergedMap = {
-            ...payload.map,
-            imageBlobId: existing?.imageBlobId,
-            fogMaskBlobId: existing?.fogMaskBlobId,
-          };
-          await db.maps.put(mergedMap);
-          postTableMessage({ type: 'MAP_STATE', map: mergedMap });
-        },
-        onMapBroadcastChanged: async (payload) => {
-          if (!payload || payload.campaignId !== campaignId) return;
-          const existingCamp = await db.campaigns.get(campaignId);
-          if (existingCamp) {
-            await db.campaigns.put({
-              ...existingCamp,
-              activeMapId: payload.activeMapId,
-              isMapLive: payload.isMapLive,
+    void (async () => {
+      let initialPresence:
+        | {
+            presenceKey: string;
+            role: 'gm' | 'player';
+            characterId?: string;
+            character?: SyncedCharacterPayload;
+            connectedAt: number;
+          }
+        | undefined;
+
+      if (role === 'gm') {
+        initialPresence = {
+          presenceKey: myPresenceKey,
+          role: 'gm',
+          connectedAt: Date.now(),
+        };
+      } else if (activeCharId) {
+        const chosen = await db.characters.get(activeCharId);
+        if (cancelled) return;
+        const charPayload = chosen
+          ? await buildSyncPayload(chosen, playerName)
+          : {
+              id: activeCharId,
+              name: playerName || 'Jogador',
+              race: 'Humano',
+              className: 'Aventureiro',
+              level: 1,
+              hpCurrent: 10,
+              hpMax: 10,
+              hpTemp: 0,
+              armorClass: 10,
+              conditions: [],
+              avatarColor: '#2563EB',
+              playerName: playerName || undefined,
               updatedAt: Date.now(),
+            };
+        initialPresence = {
+          presenceKey: myPresenceKey,
+          role: 'player',
+          characterId: activeCharId,
+          character: charPayload,
+          connectedAt: Date.now(),
+        };
+      }
+
+      if (cancelled) return;
+
+      controller = subscribeTableChannel({
+        roomCode,
+        campaignId,
+        channelNameOverride: `mesa:${campaignId}`,
+        presenceKey: myPresenceKey,
+        initialPresence,
+        handlers: {
+          onStatusChange: (isConn) => {
+            setConnectionState(
+              !isSupabaseConfigured ? 'offline' : isConn ? 'online' : 'reconnecting',
+            );
+          },
+          onPlayersChange: (players) => {
+            setOnlinePlayers(mergeWithLiveCache(players));
+          },
+          onPlayerLeft: (payload) => {
+            setOnlinePlayers((prev) =>
+              prev.filter((p) => (p.characterId || p.character?.id) !== payload.characterId),
+            );
+          },
+          onCharacterSynced: (payload) => {
+            void handleCharacterSynced(payload);
+          },
+          onCharacterLiveUpdated: (evt) => {
+            if (!evt?.characterId) return;
+            const prevCached = liveUpdatesCacheRef.current.get(evt.characterId);
+            if (prevCached && prevCached.updatedAt > evt.updatedAt) return;
+            liveUpdatesCacheRef.current.set(evt.characterId, evt);
+
+            setOnlinePlayers((prev) => mergeWithLiveCache(prev));
+
+            // Atualiza também espelho local para consistência entre abas/componentes
+            void db.characters.get(evt.characterId).then(async (existing) => {
+              if (!existing || (existing.updatedAt || 0) >= evt.updatedAt) return;
+              const updated = {
+                ...existing,
+                name: evt.name || existing.name,
+                race: evt.race ?? existing.race,
+                className: evt.className || existing.className,
+                level: evt.level || existing.level,
+                hpCurrent: evt.hpCurrent,
+                hpMax: evt.hpMax,
+                hpTemp: evt.hpTemp,
+                armorClass: evt.armorClass ?? existing.armorClass,
+                avatarUrl: sanitizeSafeAvatarUrl(evt.avatarUrl) ?? existing.avatarUrl,
+                updatedAt: evt.updatedAt,
+              };
+              await db.characters.put(updated);
+              await syncCharacterIntoCombat(updated);
             });
-          }
-          if (payload.isMapLive && payload.activeMapId) {
-            const remoteMaps = await fetchCampaignMapsRemote(campaignId).catch(() => []);
-            const liveRemote = remoteMaps.find((m) => m.id === payload.activeMapId);
-            if (liveRemote) {
-              const existing = await db.maps.get(liveRemote.id);
-              await db.maps.put({
-                ...liveRemote,
-                imageBlobId: existing?.imageBlobId,
-                fogMaskBlobId: existing?.fogMaskBlobId,
-              });
-            }
-            if (role === 'player') {
-              setRoomNotice('O Mestre transmitiu um novo mapa.');
-            }
-          } else if (role === 'player') {
-            setRoomNotice('O Mestre encerrou a transmissão do mapa.');
-          }
-        },
-        onMapDeleted: async (payload) => {
-          if (!payload || payload.campaignId !== campaignId) return;
-          await db.maps.delete(payload.mapId);
-          if (payload.wasLive) {
+          },
+          onDiceRolled: (payload) => {
+            setLastDiceRoll(payload);
+          },
+          onMapUpdated: async (payload) => {
+            if (!payload?.map || payload.campaignId !== campaignId) return;
+            const existing = await db.maps.get(payload.map.id);
+            const mergedMap = {
+              ...payload.map,
+              imageBlobId: existing?.imageBlobId,
+              fogMaskBlobId: existing?.fogMaskBlobId,
+            };
+            await db.maps.put(mergedMap);
+            postTableMessage({ type: 'MAP_STATE', map: mergedMap });
+          },
+          onMapBroadcastChanged: async (payload) => {
+            if (!payload || payload.campaignId !== campaignId) return;
             const existingCamp = await db.campaigns.get(campaignId);
             if (existingCamp) {
               await db.campaigns.put({
                 ...existingCamp,
-                activeMapId: null,
-                isMapLive: false,
+                activeMapId: payload.activeMapId,
+                isMapLive: payload.isMapLive,
                 updatedAt: Date.now(),
               });
             }
-            if (role === 'player') {
-              setRoomNotice('Nenhum mapa está sendo transmitido no momento.');
+            if (payload.isMapLive && payload.activeMapId) {
+              const remoteMaps = await fetchCampaignMapsRemote(campaignId).catch(() => []);
+              const liveRemote = remoteMaps.find((m) => m.id === payload.activeMapId);
+              if (liveRemote) {
+                const existing = await db.maps.get(liveRemote.id);
+                await db.maps.put({
+                  ...liveRemote,
+                  imageBlobId: existing?.imageBlobId,
+                  fogMaskBlobId: existing?.fogMaskBlobId,
+                });
+              }
+              if (role === 'player') {
+                setRoomNotice('O Mestre transmitiu um novo mapa.');
+              }
+            } else if (role === 'player') {
+              setRoomNotice('O Mestre encerrou a transmissão do mapa.');
             }
-          }
-        },
-        onMapTokenMoving: async (payload) => {
-          if (!payload || payload.campaignId !== campaignId) return;
-          const localMap = await db.maps.get(payload.mapId);
-          if (!localMap) return;
-          const targetToken = localMap.tokens.find((t) => t.id === payload.tokenId);
-          if (!targetToken) return;
+          },
+          onMapDeleted: async (payload) => {
+            if (!payload || payload.campaignId !== campaignId) return;
+            await db.maps.delete(payload.mapId);
+            if (payload.wasLive) {
+              const existingCamp = await db.campaigns.get(campaignId);
+              if (existingCamp) {
+                await db.campaigns.put({
+                  ...existingCamp,
+                  activeMapId: null,
+                  isMapLive: false,
+                  updatedAt: Date.now(),
+                });
+              }
+              if (role === 'player') {
+                setRoomNotice('Nenhum mapa está sendo transmitido no momento.');
+              }
+            }
+          },
+          onMapTokenMoving: async (payload) => {
+            if (!payload || payload.campaignId !== campaignId) return;
+            const localMap = await db.maps.get(payload.mapId);
+            if (!localMap) return;
+            const targetToken = localMap.tokens.find((t) => t.id === payload.tokenId);
+            if (!targetToken) return;
 
-          // Validação AppSec no receptor: jogador só pode mover seu próprio token visível
-          if (payload.senderRole !== 'gm') {
-            const allowed = canControlToken(targetToken, {
-              role: 'player',
-              characterId: payload.senderCharacterId,
-              playerId: payload.senderPlayerId,
-            });
-            if (!allowed) return;
-          }
+            if (payload.senderRole !== 'gm') {
+              const allowed = canControlToken(targetToken, {
+                role: 'player',
+                characterId: payload.senderCharacterId,
+                playerId: payload.senderPlayerId,
+              });
+              if (!allowed) return;
+            }
 
-          const updatedMap = {
-            ...localMap,
-            tokens: localMap.tokens.map((t) =>
-              t.id === payload.tokenId ? { ...t, x: payload.x, y: payload.y } : t,
-            ),
-            updatedAt: Date.now(),
-          };
-          await db.maps.put(updatedMap);
+            const updatedMap = {
+              ...localMap,
+              tokens: localMap.tokens.map((t) =>
+                t.id === payload.tokenId ? { ...t, x: payload.x, y: payload.y } : t,
+              ),
+              updatedAt: Date.now(),
+            };
+            await db.maps.put(updatedMap);
+          },
+          onCharacterRemoved: async (payload) => {
+            if (!payload?.characterId || payload.campaignId !== campaignId) return;
+            await purgeCharacterLocally(campaignId, payload.characterId);
+            setOnlinePlayers((prev) =>
+              prev.filter((p) => (p.characterId || p.character?.id) !== payload.characterId),
+            );
+          },
+          onSessionEnded: (payload) => {
+            if (role === 'gm') return;
+            clearActiveSession();
+            const msg = payload?.reason || 'A sessão foi encerrada pelo Mestre.';
+            setKickedNotice(msg);
+            setLeaveNotice(msg);
+          },
+          onSessionKicked: (payload) => {
+            if (role === 'gm') return;
+            if (
+              payload?.characterId &&
+              payload.characterId !== myPresenceKey &&
+              payload.characterId !== activeCharId
+            ) {
+              return;
+            }
+            clearActiveSession();
+            const msg = payload?.reason || 'Você foi removido desta mesa pelo Mestre.';
+            setKickedNotice(msg);
+            setLeaveNotice(msg);
+          },
+          onCampaignDeleted: (payload) => {
+            if (payload?.campaignId && payload.campaignId !== campaignId) return;
+            clearActiveSession();
+            const msg = 'Esta mesa foi apagada pelo Mestre.';
+            setKickedNotice(msg);
+            setLeaveNotice(msg);
+            setStatus('not-found');
+          },
         },
-        onCharacterRemoved: async (payload) => {
-          if (!payload?.characterId || payload.campaignId !== campaignId) return;
-          await purgeCharacterLocally(campaignId, payload.characterId);
-          setOnlinePlayers((prev) =>
-            prev.filter((p) => (p.characterId || p.character?.id) !== payload.characterId),
-          );
-        },
-        onSessionEnded: (payload) => {
-          if (role === 'gm') return;
-          clearActiveSession();
-          const msg = payload?.reason || 'A sessão foi encerrada pelo Mestre.';
-          setKickedNotice(msg);
-          setLeaveNotice(msg);
-        },
-        onSessionKicked: (payload) => {
-          if (role === 'gm') return;
-          if (payload?.characterId && payload.characterId !== myPresenceKey) return;
-          clearActiveSession();
-          const msg = payload?.reason || 'Você foi removido desta mesa pelo Mestre.';
-          setKickedNotice(msg);
-          setLeaveNotice(msg);
-        },
-        onCampaignDeleted: (payload) => {
-          if (payload?.campaignId && payload.campaignId !== campaignId) return;
-          clearActiveSession();
-          const msg = 'Esta mesa foi apagada pelo Mestre.';
-          setKickedNotice(msg);
-          setLeaveNotice(msg);
-          setStatus('not-found');
-        },
-      },
-    });
+      });
 
-    controllerRef.current = controller;
-    registerActiveTableController(roomCode, controller);
-    registerActiveTableController(campaignId, controller);
+      controllerRef.current = controller;
+      registerActiveTableController(roomCode, controller);
+      registerActiveTableController(campaignId, controller);
+    })();
 
     return () => {
-      unregisterActiveTableController(roomCode, controller);
-      unregisterActiveTableController(campaignId, controller);
-      if (controllerRef.current === controller) {
-        controllerRef.current = null;
+      cancelled = true;
+      if (controller) {
+        unregisterActiveTableController(roomCode, controller);
+        unregisterActiveTableController(campaignId, controller);
+        if (controllerRef.current === controller) {
+          controllerRef.current = null;
+        }
+        void controller.unsubscribe();
       }
-      void controller.unsubscribe();
     };
   }, [
     status,
@@ -464,10 +567,83 @@ export function useTableRoom(campaignId: string | undefined): TableRoomState {
     role,
     playerId,
     playerName,
+    sessionCharacterId,
     clearActiveSession,
     setKickedNotice,
     syncCharacterIntoCombat,
   ]);
+
+  const publishLiveCharacterUpdate = useCallback(
+    async (character: Character) => {
+      if (!campaignId) return;
+      const syncedChar: Character = {
+        ...character,
+        campaignId,
+        updatedAt: Date.now(),
+      };
+      await db.characters.put(syncedChar);
+
+      // Persiste no Supabase sem bloquear a UI em modo offline
+      void upsertCharacterRemote({
+        campaignId,
+        character: syncedChar,
+      }).catch(() => {});
+
+      const payload = await buildSyncPayload(syncedChar, playerName);
+      const liveEvent: CharacterLiveUpdatedEvent = {
+        campaignId,
+        characterId: payload.id,
+        name: payload.name,
+        race: payload.race,
+        className: payload.className,
+        level: payload.level,
+        hpCurrent: payload.hpCurrent,
+        hpMax: payload.hpMax,
+        hpTemp: payload.hpTemp,
+        armorClass: payload.armorClass,
+        avatarUrl: payload.avatarUrl,
+        avatarColor: payload.avatarColor,
+        playerName: payload.playerName,
+        updatedAt: payload.updatedAt || Date.now(),
+      };
+
+      if (controllerRef.current) {
+        await controllerRef.current.trackPresence({
+          presenceKey: payload.id,
+          role: 'player',
+          characterId: payload.id,
+          character: payload,
+          connectedAt: Date.now(),
+        });
+        await controllerRef.current.broadcast(
+          'character:live-updated',
+          liveEvent as unknown as Record<string, unknown>,
+        );
+      }
+    },
+    [campaignId, playerName],
+  );
+
+  const selectCharacterForRoom = useCallback(
+    async (character: Character) => {
+      if (!campaignId) return;
+      // 1. Vincula ficha à campanha e faz sync completo (enviando avatar pendente para Storage sem Base64)
+      let synced = { ...character, campaignId, updatedAt: Date.now() };
+      await db.characters.put(synced);
+      try {
+        synced = await pushCharacterToServer(campaignId, synced, roomCode);
+      } catch {
+        // Modo offline — segue com espelho local
+      }
+
+      // 2. Salva na sessão desta aba (sessionStorage + activeCharacterId para canControlToken)
+      setSessionCharacterId(synced.id);
+
+      // 3. Publica presença + broadcast imediato caso canal já esteja conectado
+      await publishLiveCharacterUpdate(synced);
+    },
+    [campaignId, roomCode, setSessionCharacterId, publishLiveCharacterUpdate],
+  );
 
   const leaveRoom = useCallback(async () => {
     if (controllerRef.current) {
@@ -506,9 +682,12 @@ export function useTableRoom(campaignId: string | undefined): TableRoomState {
     connectionState,
     onlinePlayers,
     participantCount,
+    sessionCharacterId: hasMatchingSession ? sessionCharacterId : null,
     lastDiceRoll,
     roomNotice,
     leaveNotice,
+    selectCharacterForRoom,
+    publishLiveCharacterUpdate,
     leaveRoom,
     endSessionAsGm,
   };

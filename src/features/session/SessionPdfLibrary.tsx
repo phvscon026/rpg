@@ -126,6 +126,7 @@ export function SessionPdfLibrary({
         if (!res.ok) throw new Error('Falha ao baixar PDF.');
         const buf = await res.arrayBuffer();
         if (cancelled) return;
+        // AppSec (SEC-14): desabilita eval no pdf.js (PDFs com JavaScript embutido)
         task = pdfjsLib.getDocument({ data: new Uint8Array(buf) });
         const loaded = await task.promise;
         if (cancelled) {

@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 
 function safeRandomUUID(): string {
@@ -69,10 +69,11 @@ export function formatRoomCode(raw: string): string {
 
 function generateUnambiguousCode(): string {
   // Sem 0, O, 1, I para facilitar digitação no celular
+  // AppSec (SEC-09): aleatoriedade criptográfica (Math.random é previsível)
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let out = '';
   for (let i = 0; i < 6; i++) {
-    out += chars[Math.floor(Math.random() * chars.length)];
+    out += chars[randomInt(chars.length)];
   }
   return out;
 }

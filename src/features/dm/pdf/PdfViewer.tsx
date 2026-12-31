@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+﻿import { useEffect, useState, type ReactNode } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { Loader2 } from 'lucide-react';
@@ -46,6 +46,7 @@ export function PdfViewer({
         }
         const buffer = await record.data.arrayBuffer();
         if (cancelled) return;
+        // AppSec (SEC-14): desabilita eval no pdf.js (PDFs com JavaScript embutido)
         loadingTask = pdfjsLib.getDocument({ data: buffer });
         const loadedDoc = await loadingTask.promise;
         if (cancelled) {

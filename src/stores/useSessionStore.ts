@@ -15,24 +15,25 @@ interface PersistedTabSession {
   gmToken: string | null;
   playerId: string | null;
   playerName: string | null;
+  sessionCharacterId: string | null;
 }
 
 function readTabSession(): PersistedTabSession {
+  const empty: PersistedTabSession = {
+    role: null,
+    sessionId: null,
+    code: null,
+    formattedCode: null,
+    campaignId: null,
+    campaignName: null,
+    gmToken: null,
+    playerId: null,
+    playerName: null,
+    sessionCharacterId: null,
+  };
   try {
     const raw = sessionStorage.getItem(SESSION_STORAGE_KEY);
-    if (!raw) {
-      return {
-        role: null,
-        sessionId: null,
-        code: null,
-        formattedCode: null,
-        campaignId: null,
-        campaignName: null,
-        gmToken: null,
-        playerId: null,
-        playerName: null,
-      };
-    }
+    if (!raw) return empty;
     const parsed = JSON.parse(raw) as Partial<PersistedTabSession>;
     return {
       role: parsed.role === 'gm' || parsed.role === 'player' ? parsed.role : null,
@@ -44,19 +45,10 @@ function readTabSession(): PersistedTabSession {
       gmToken: parsed.gmToken ?? null,
       playerId: parsed.playerId ?? null,
       playerName: parsed.playerName ?? null,
+      sessionCharacterId: parsed.sessionCharacterId ?? null,
     };
   } catch {
-    return {
-      role: null,
-      sessionId: null,
-      code: null,
-      formattedCode: null,
-      campaignId: null,
-      campaignName: null,
-      gmToken: null,
-      playerId: null,
-      playerName: null,
-    };
+    return empty;
   }
 }
 
@@ -82,6 +74,7 @@ interface SessionState {
   gmToken: string | null;
   playerId: string | null;
   playerName: string | null;
+  sessionCharacterId: string | null;
   sessionCampaignName: string | null;
   activeCampaignId: string | null;
   activeCharacterId: string | null;
@@ -92,6 +85,7 @@ interface SessionState {
   setRole: (role: UserRole) => void;
   setActiveCampaignId: (id: string | null) => void;
   setActiveCharacterId: (id: string | null) => void;
+  setSessionCharacterId: (id: string | null) => void;
   setRoom: (code: string | null, connected?: boolean) => void;
   setGmSession: (params: {
     sessionId: string;
@@ -123,9 +117,10 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   gmToken: initialTab.gmToken,
   playerId: initialTab.playerId,
   playerName: initialTab.playerName,
+  sessionCharacterId: initialTab.sessionCharacterId,
   sessionCampaignName: initialTab.campaignName,
   activeCampaignId: initialTab.campaignId ?? safeStorageGet('local', 'mesaviva:campaignId'),
-  activeCharacterId: safeStorageGet('local', 'mesaviva:characterId'),
+  activeCharacterId: initialTab.sessionCharacterId ?? safeStorageGet('local', 'mesaviva:characterId'),
   connected: false,
   kickedNotice: null,
   guardNotice: null,
@@ -143,6 +138,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       gmToken: normalized === 'gm' ? cur.gmToken : null,
       playerId: normalized === 'player' ? cur.playerId : null,
       playerName: normalized === 'player' ? cur.playerName : null,
+      sessionCharacterId: normalized === 'player' ? cur.sessionCharacterId : null,
     });
     set({ role: normalized });
   },
@@ -159,6 +155,27 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     set({ activeCharacterId: id });
   },
 
+  setSessionCharacterId: (id) => {
+    const cur = get();
+    if (id) safeStorageSet('local', 'mesaviva:characterId', id);
+    writeTabSession({
+      role: cur.role,
+      sessionId: cur.sessionId,
+      code: cur.roomCode,
+      formattedCode: cur.formattedCode,
+      campaignId: cur.activeCampaignId,
+      campaignName: cur.sessionCampaignName,
+      gmToken: cur.gmToken,
+      playerId: cur.playerId,
+      playerName: cur.playerName,
+      sessionCharacterId: id,
+    });
+    set({
+      sessionCharacterId: id,
+      activeCharacterId: id ?? cur.activeCharacterId,
+    });
+  },
+
   setRoom: (roomCode, connected = false) => set({ roomCode, connected }),
 
   setGmSession: (params) => {
@@ -173,6 +190,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       gmToken: params.gmToken,
       playerId: null,
       playerName: null,
+      sessionCharacterId: null,
     });
     set({
       role: 'gm',
@@ -182,6 +200,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       gmToken: params.gmToken,
       playerId: null,
       playerName: null,
+      sessionCharacterId: null,
       sessionCampaignName: params.campaignName,
       activeCampaignId: params.campaignId,
       connected: true,
@@ -189,6 +208,9 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   },
 
   setPlayerSession: (params) => {
+    const cur = get();
+    const keepChar =
+      cur.activeCampaignId === params.campaignId ? cur.sessionCharacterId : null;
     writeTabSession({
       role: 'player',
       sessionId: params.sessionId,
@@ -199,6 +221,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       gmToken: null,
       playerId: params.playerId,
       playerName: params.playerName,
+      sessionCharacterId: keepChar,
     });
     set({
       role: 'player',
@@ -208,6 +231,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       gmToken: null,
       playerId: params.playerId,
       playerName: params.playerName,
+      sessionCharacterId: keepChar,
       sessionCampaignName: params.campaignName,
       activeCampaignId: params.campaignId,
       connected: true,
@@ -225,6 +249,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       gmToken: null,
       playerId: null,
       playerName: null,
+      sessionCharacterId: null,
     });
     set({
       role: null,
@@ -234,6 +259,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       gmToken: null,
       playerId: null,
       playerName: null,
+      sessionCharacterId: null,
       sessionCampaignName: null,
       connected: false,
     });

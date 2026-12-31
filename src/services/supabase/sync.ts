@@ -350,6 +350,41 @@ export async function fetchCampaignRemote(campaignId: string): Promise<Campaign 
 }
 
 /**
+ * Busca todas as fichas salvas do perfil do usuário no Postgres (para escolha ao entrar na sala).
+ */
+export async function fetchAllProfileCharactersRemote(): Promise<Character[]> {
+  if (!isSupabaseConfigured || !supabase) return [];
+
+  const { data, error } = await supabase
+    .from('characters')
+    .select('*')
+    .order('updated_at', { ascending: false })
+    .limit(100);
+
+  if (error || !data) return [];
+
+  return data.map((row) => {
+    const raw = (row.data ?? {}) as Partial<Character>;
+    return {
+      ...(raw as Character),
+      id: row.id,
+      campaignId: row.campaign_id || raw.campaignId || '',
+      name: row.name || raw.name || 'Personagem',
+      race: row.race || raw.race || 'Humano',
+      className: row.class_name || raw.className || 'Guerreiro',
+      level: row.level ?? raw.level ?? 1,
+      avatarUrl: row.avatar_url || raw.avatarUrl || undefined,
+      tokenUrl: row.token_url || raw.tokenUrl || undefined,
+      portraitUrl: row.portrait_url || raw.portraitUrl || undefined,
+      organizationSymbolUrl: row.symbol_url || raw.organizationSymbolUrl || undefined,
+      pdfSheetUrl: row.pdf_sheet_url || raw.pdfSheetUrl || undefined,
+      pdfSheetFileName: row.pdf_sheet_name || raw.pdfSheetFileName || undefined,
+      updatedAt: row.updated_at ? new Date(row.updated_at).getTime() : Date.now(),
+    };
+  });
+}
+
+/**
  * Busca todos os personagens vinculados a uma campanha no Postgres.
  */
 export async function fetchCampaignCharactersRemote(campaignId: string): Promise<Character[]> {

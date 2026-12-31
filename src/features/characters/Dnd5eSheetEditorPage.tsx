@@ -1,7 +1,9 @@
-﻿import { generateUUID } from '../../utils/uuid';
+import { generateUUID } from '../../utils/uuid';
 import { assetUrl } from '../../utils/api';
 import { deleteAssets, uploadAsset } from '../../services/supabase/storage';
+import { broadcastToTable } from '../../services/supabase/realtime';
 import { upsertCharacterRemote } from '../../services/supabase/sync';
+import { buildSyncPayload } from '../../lib/socket';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -154,11 +156,34 @@ export function Dnd5eSheetEditorPage() {
       };
       await db.characters.put(normalized);
 
-      // Envia dados estruturados ao Supabase (zero Base64)
+      // Envia dados estruturados ao Supabase (zero Base64) + broadcast leve para a mesa ativa
       await upsertCharacterRemote({
         campaignId: normalized.campaignId,
         character: normalized,
       }).catch(() => {});
+
+      const { roomCode, playerName: activePlayerName } = useSessionStore.getState();
+      const livePayload = await buildSyncPayload(normalized, activePlayerName);
+      const liveEvent = {
+        campaignId: normalized.campaignId,
+        characterId: livePayload.id,
+        name: livePayload.name,
+        race: livePayload.race,
+        className: livePayload.className,
+        level: livePayload.level,
+        hpCurrent: livePayload.hpCurrent,
+        hpMax: livePayload.hpMax,
+        hpTemp: livePayload.hpTemp,
+        armorClass: livePayload.armorClass,
+        avatarUrl: livePayload.avatarUrl,
+        avatarColor: livePayload.avatarColor,
+        playerName: livePayload.playerName,
+        updatedAt: livePayload.updatedAt || Date.now(),
+      };
+      void broadcastToTable(normalized.campaignId, 'character:live-updated', liveEvent);
+      if (roomCode) {
+        void broadcastToTable(roomCode, 'character:live-updated', liveEvent);
+      }
 
       setSavedBadge(true);
       showToast('Ficha D&D 5e salva com sucesso.');

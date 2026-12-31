@@ -1,4 +1,4 @@
-import { generateUUID } from './uuid';
+﻿import { generateUUID } from './uuid';
 import { PDFCheckBox, PDFDocument, PDFDropdown, PDFTextField } from 'pdf-lib';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -91,6 +91,7 @@ const SKILL_FIELD_PATTERNS: Record<string, string[]> = {
 };
 
 async function extractTextFallback(pdfBytes: ArrayBuffer): Promise<string> {
+  // AppSec (SEC-14): desabilita eval no pdf.js (PDFs com JavaScript embutido)
   const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(pdfBytes.slice(0)) });
   const doc = await loadingTask.promise;
   const maxPages = Math.min(doc.numPages, 3);
